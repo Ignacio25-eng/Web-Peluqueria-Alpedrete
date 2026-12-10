@@ -201,6 +201,28 @@
   .proxima-cita b { grid-column:2; grid-row:1/4; align-self:center; font-size:1.45rem; color:#854b47; }
   .tabs button { min-height:69px; justify-content:center; padding:7px 4px; }
   .tabs button small { font-size:.68rem; line-height:1.1; color:var(--mid); }
+
+  :root { --cream:#fff4f8; --cream-dark:#f0dce5; --rose:#d4a5ba; --rose-deep:#994668; --mid:#705563; --light:#75616a; --success:#386d49; --error:#a13939; --aviso:#795a23; --on-accent:#fff; }
+  :root[data-tema="claro"] { --cream:#f2f2f2; --cream-dark:#dedede; --white:#fff; --charcoal:#171717; --mid:#494949; --light:#606060; --rose:#777; --rose-deep:#333; --gold-light:#ccc; }
+  :root[data-tema="oscuro"] { color-scheme:dark; --cream:#111; --cream-dark:#383838; --white:#222; --charcoal:#fafafa; --mid:#ccc; --light:#b5b5b5; --rose:#888; --rose-deep:#ddd; --gold-light:#666; --success:#a0d9af; --error:#ffb0ac; --aviso:#f0cf91; --on-accent:#111; }
+  .btn,.fab,.horas button[aria-pressed="true"],.boton-fichar {color:var(--on-accent)}
+  .chip[aria-pressed="true"],.toast {color:var(--cream)}
+  :root[data-tema="oscuro"] .estado-dia.libre,:root[data-tema="oscuro"] .estado-dia.cerrado,:root[data-tema="oscuro"] .pie .aviso,:root[data-tema="oscuro"] .etiqueta,:root[data-tema="oscuro"] .proxima-cita {background:var(--cream-dark);color:var(--charcoal);border-color:var(--rose)}
+  :root[data-tema="oscuro"] .proxima-cita > span,:root[data-tema="oscuro"] .proxima-cita b {color:var(--charcoal)}
+  :root[data-tema="claro"] .proxima-cita,:root[data-tema="claro"] .estado-dia.libre,:root[data-tema="claro"] .estado-dia.cerrado {background:var(--cream-dark);border-color:var(--rose)}
+  :root[data-tema="claro"] .proxima-cita > span,:root[data-tema="claro"] .proxima-cita b {color:var(--charcoal)}
+  .btn,.btn-sec,.campo input,.campo select,.campo textarea {border-radius:12px}
+  .cita,.bloque,.estado-dia,.dia {border-radius:16px}
+  .inicio-card {background:var(--white);border:1px solid var(--cream-dark);border-radius:18px;padding:20px;margin-bottom:14px}
+  .inicio-card h2 {font-size:1.4rem;margin-bottom:8px}
+  .inicio-card p {color:var(--mid);margin-bottom:12px}
+  .inicio-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .inicio-grid button {background:var(--white);border:1px solid var(--cream-dark);border-radius:16px;padding:20px 8px;min-height:80px;font-weight:700}
+  .tema-opcion {display:flex;align-items:center;gap:12px;padding:14px 0;min-height:48px}
+  .tema-opcion input {accent-color:var(--rose-deep);width:20px;height:20px}
+  button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible {outline:3px solid var(--rose-deep);outline-offset:3px}
+  .tabs button[aria-pressed="true"] {background:var(--cream-dark);border-radius:12px}
+  .tabs {padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 </style>
 </head>
 <body>
@@ -247,6 +269,19 @@
     </div>
   </header>
 
+  <main id="vistaInicio" hidden>
+    <section class="inicio-card"><h2>Tu jornada</h2><p id="fechaInicio"></p><p id="estadoInicio" aria-live="polite">Consulta tu estado de fichaje.</p><button class="btn" type="button" data-tab="fichar">Ir a fichajes</button></section>
+    <div class="inicio-grid"><button type="button" data-tab="agenda">Mi agenda</button><button type="button" id="nuevaInicio">Nueva cita</button><button type="button" data-tab="fichar">Mis fichajes</button><button type="button" data-tab="perfil">Configuración</button></div>
+  </main>
+  <main id="vistaPerfil" hidden>
+    <section class="inicio-card"><h2>Perfil</h2><p id="nombrePerfil"></p></section>
+    <section class="inicio-card"><h2>Apariencia</h2><p>Elige el tema de este dispositivo.</p><fieldset style="border:0"><legend class="rotulo">Tema</legend>
+      <label class="tema-opcion"><input type="radio" name="tema" value="predeterminado"> Predeterminado · Rosa pastel</label>
+      <label class="tema-opcion"><input type="radio" name="tema" value="claro"> Claro · Blanco y gris</label>
+      <label class="tema-opcion"><input type="radio" name="tema" value="oscuro"> Oscuro · Negro y gris</label>
+    </fieldset></section>
+    <section class="inicio-card"><h2>Instalar aplicación</h2><p>iPhone: en Safari, Compartir y Añadir a pantalla de inicio. Android: en Chrome, menú e Instalar aplicación o Añadir a pantalla de inicio.</p></section>
+  </main>
   <main id="vistaAgenda">
     <div class="pie" id="pie"></div>
     <div id="contenido" aria-live="polite"></div>
@@ -255,9 +290,9 @@
 
   <main id="vistaFichar" hidden></main>
 
-  <nav class="tabs" id="tabs" aria-label="Secciones">
+  <nav class="tabs" id="tabs" aria-label="Secciones"><button type="button" data-tab="inicio" aria-pressed="false"><span aria-hidden="true">⌂</span>Inicio</button>
     <button type="button" data-tab="agenda" aria-pressed="true"><span aria-hidden="true">📅</span>Agenda</button>
-    <button type="button" data-tab="fichar" aria-pressed="false"><span aria-hidden="true">⏱</span>Fichar<small id="estadoFichajeTab" hidden></small></button>
+    <button type="button" data-tab="fichar" aria-pressed="false"><span aria-hidden="true">⏱</span>Fichar<small id="estadoFichajeTab" hidden></small></button><button type="button" data-tab="perfil" aria-pressed="false"><span aria-hidden="true">⚙</span>Perfil</button>
   </nav>
 </div>
 
@@ -292,6 +327,17 @@ function emailDe(usuario) {
 }
 const LS_SESION = 'equipo_sesion';
 const LS_VISTA  = 'equipo_vista';
+const LS_TEMA = 'equipo_tema';
+function aplicarTema(valor) {
+  const tema = ['predeterminado','claro','oscuro'].includes(valor) ? valor : 'predeterminado';
+  document.documentElement.dataset.tema = tema;
+  document.querySelector('meta[name="color-scheme"]').content = tema === 'oscuro' ? 'dark' : 'light';
+  document.querySelector('meta[name="theme-color"]').content = {predeterminado:'#fff4f8',claro:'#f2f2f2',oscuro:'#111111'}[tema];
+  document.querySelectorAll('input[name="tema"]').forEach(b => b.checked = b.value === tema);
+  escribir(LS_TEMA, tema);
+}
+aplicarTema(leer(LS_TEMA));
+document.querySelectorAll('input[name="tema"]').forEach(b => b.addEventListener('change', () => aplicarTema(b.value)));
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -431,7 +477,8 @@ async function empezar() {
   $('hola').textContent = yo.trabajadora_id ? `Hola, ${yo.nombre}` : 'Agenda del salón';
   $('pantallaLogin').hidden = true;
   $('pantallaApp').hidden = false;
-  cambiarTab('agenda');
+  $('nombrePerfil').textContent = yo.nombre || 'Equipo del salón';
+  cambiarTab('inicio');
   await cargar(true);
   cargarEstadoFichaje();
 }
@@ -443,6 +490,12 @@ function cambiarTab(tab) {
   $('vistaAgenda').hidden = tab !== 'agenda';
   $('btnNueva').hidden = tab !== 'agenda';
   $('vistaFichar').hidden = tab !== 'fichar';
+  $('vistaInicio').hidden = tab !== 'inicio';
+  $('vistaPerfil').hidden = tab !== 'perfil';
+  if (tab === 'inicio') {
+    $('fechaInicio').textContent = new Date().toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
+    cargarEstadoFichaje();
+  }
   window.scrollTo(0, 0);
   if (tab === 'fichar') cargarFichajes();
 }
@@ -1072,6 +1125,8 @@ document.querySelectorAll('[data-vista]').forEach(b => b.addEventListener('click
   vista.modo = b.dataset.vista; guardarVista(); pintar();
 }));
 document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => cambiarTab(b.dataset.tab)));
+$('nuevaInicio').addEventListener('click', async () => { cambiarTab('agenda'); vista.fecha=hoy(); await cargar(); if(datos && semanaCargada===lunesDe(vista.fecha)) abrirNuevaCita(); });
+new MutationObserver(() => { $('estadoInicio').textContent = $('estadoFichajeTab').textContent || 'Consulta tu estado de fichaje.'; }).observe($('estadoFichajeTab'), {childList:true,subtree:true,characterData:true});
 $('btnAntes').addEventListener('click', () => { vista.fecha = masDias(vista.fecha, vista.modo === 'dia' ? -1 : -7); cargar(); });
 $('btnDespues').addEventListener('click', () => { vista.fecha = masDias(vista.fecha, vista.modo === 'dia' ? 1 : 7); cargar(); });
 $('btnHoy').addEventListener('click', () => { vista.fecha = hoy(); cargar(); });
@@ -1109,7 +1164,9 @@ function ponerAlDia() {
   if (vista.tab === 'agenda') {
     cargar(true);
     cargarEstadoFichaje();
-  } else {
+  } else if (vista.tab === 'inicio') {
+    cargarEstadoFichaje();
+  } else if (vista.tab === 'fichar') {
     cargarFichajes();
     if (mesFichajes !== hoy().slice(0, 7)) cargarEstadoFichaje();
   }
