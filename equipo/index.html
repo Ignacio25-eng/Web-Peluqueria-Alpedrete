@@ -930,6 +930,7 @@ async function abrirNuevaCita() {
   $('nGuardar').addEventListener('click', async () => {
     if(operacionAgenda||!sesion)return;
     const botonOperacion=$('nGuardar'), generacion=generacionSesion;
+    let resultadoIncierto=false;
     const error = m => { $('nError').textContent = m; $('nError').hidden = false; };
     $('nError').hidden = true;
     const nombre = $('nNombre').value.trim(), telefono = $('nTelefono').value.trim();
@@ -937,24 +938,24 @@ async function abrirNuevaCita() {
     if (telefono.replace(/\D/g, '').length < 9) return error('Escribe un teléfono válido.');
     if (!elegidos.size) return error('Elige al menos un servicio.');
     if (!hora) return error('Elige la hora.');
+    const fechaGuardada=$('nFecha').value;
     operacionAgenda=true; $('nGuardar').disabled = true; $('nGuardar').textContent = 'Guardando…';
     try {
       const r = await rpc('equipo_crear', {
-        p_trabajadora_id: Number($('nTrab').value), p_fecha: $('nFecha').value, p_hora: hora,
+        p_trabajadora_id: Number($('nTrab').value), p_fecha: fechaGuardada, p_hora: hora,
         p_servicio_ids: (servicios || []).filter(s => elegidos.has(s.id)).map(s => s.id),
         p_cliente_id: clienteId, p_nombre: nombre, p_apellido: $('nApellido').value.trim(), p_telefono: telefono,
         p_notas: $('nNotas').value.trim(),
       });
       if(generacion!==generacionSesion||!botonOperacion.isConnected)return;
       if (!r.ok) { error(r.error); refrescarHoras(); return; }
-      const fechaGuardada=$('nFecha').value;
       cerrarHoja();
       vista.fecha = fechaGuardada;
       aviso(`Cita guardada de ${r.hora} a ${r.fin}.`);
       vista.modo = 'dia'; guardarVista();
       await cargar(true);
-    } catch (err) { if(generacion===generacionSesion&&botonOperacion.isConnected){const e=$('nError');e.textContent='No se pudo confirmar la operación. Revisa la agenda antes de repetirla.';e.hidden=false;await cargar(true);} }
-    finally { operacionAgenda=false; if(botonOperacion.isConnected){botonOperacion.disabled=false;botonOperacion.textContent='Guardar cita';} }
+    } catch (err) { resultadoIncierto=true; if(generacion===generacionSesion&&botonOperacion.isConnected){const e=$('nError');e.textContent='No se pudo confirmar la operación. Cierra esta ventana y comprueba la agenda actualizada antes de repetirla.';e.hidden=false;await cargar(true);} }
+    finally { operacionAgenda=false; if(botonOperacion.isConnected){botonOperacion.disabled=resultadoIncierto;botonOperacion.textContent='Guardar cita';} }
   });
 }
 
@@ -1001,6 +1002,7 @@ function abrirMover(c) {
   $('mGuardar').addEventListener('click', async () => {
     if(operacionAgenda||!sesion)return;
     const botonOperacion=$('mGuardar'), generacion=generacionSesion;
+    let resultadoIncierto=false;
     const error = m => { $('mError').textContent = m; $('mError').hidden = false; };
     $('mError').hidden = true;
     if (!hora) return error('Elige la nueva hora.');
@@ -1014,8 +1016,8 @@ function abrirMover(c) {
       vista.fecha = fecha;
       aviso('Cita movida.');
       await cargar(true);
-    } catch (err) { if(generacion===generacionSesion&&botonOperacion.isConnected){const e=$('mError');e.textContent='No se pudo confirmar la operación. Revisa la agenda antes de repetirla.';e.hidden=false;await cargar(true);} }
-    finally { operacionAgenda=false; if(botonOperacion.isConnected){botonOperacion.disabled=false;botonOperacion.textContent='Mover la cita';} }
+    } catch (err) { resultadoIncierto=true; if(generacion===generacionSesion&&botonOperacion.isConnected){const e=$('mError');e.textContent='No se pudo confirmar la operación. Cierra esta ventana y comprueba la agenda actualizada antes de repetirla.';e.hidden=false;await cargar(true);} }
+    finally { operacionAgenda=false; if(botonOperacion.isConnected){botonOperacion.disabled=resultadoIncierto;botonOperacion.textContent='Mover la cita';} }
   });
 }
 
@@ -1034,6 +1036,7 @@ function abrirCancelar(c) {
   $('cSi').addEventListener('click', async () => {
     if(operacionAgenda||!sesion)return;
     const botonOperacion=$('cSi'), generacion=generacionSesion;
+    let resultadoIncierto=false;
     operacionAgenda=true; $('cSi').disabled = true;
     try {
       const r = await rpc('equipo_cancelar', { p_cita_id: c.cita_id, p_motivo: $('cMotivo').value.trim() });
@@ -1042,8 +1045,8 @@ function abrirCancelar(c) {
       cerrarHoja();
       aviso('Cita cancelada.');
       await cargar(true);
-    } catch (err) { if(generacion===generacionSesion&&botonOperacion.isConnected){const e=$('cError');e.textContent='No se pudo confirmar la operación. Revisa la agenda antes de repetirla.';e.hidden=false;await cargar(true);} }
-    finally { operacionAgenda=false; if(botonOperacion.isConnected){botonOperacion.disabled=false;} }
+    } catch (err) { resultadoIncierto=true; if(generacion===generacionSesion&&botonOperacion.isConnected){const e=$('cError');e.textContent='No se pudo confirmar la operación. Cierra esta ventana y comprueba la agenda actualizada antes de repetirla.';e.hidden=false;await cargar(true);} }
+    finally { operacionAgenda=false; if(botonOperacion.isConnected){botonOperacion.disabled=resultadoIncierto;} }
   });
 }
 
