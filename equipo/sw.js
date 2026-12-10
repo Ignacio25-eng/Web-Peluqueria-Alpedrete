@@ -1,29 +1,23 @@
-// Service worker de la agenda del equipo: permite instalarla en el móvil y abrirla sin conexión.
-// Solo guarda la propia página (siempre se intenta primero la versión nueva). Nunca guarda
-// las respuestas de Supabase: los datos de las clientas no se quedan en el móvil.
-const CACHE = 'equipo-v4';
-const PAGINA = ['./', './index.html', './manifest.webmanifest', './icono-180.png', './icono-192.png', './icono-512.png'];
-
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(PAGINA)));
-  self.skipWaiting();
-});
-
-self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys()
-    .then(claves => Promise.all(claves.filter(k => k.startsWith('equipo-') && k !== CACHE).map(k => caches.delete(k))))
-    .then(() => self.clients.claim()));
-});
-
-self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request)
-      .then(r => {
-        if (r.ok) { const copia = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copia)); }
-        return r;
-      })
-      .catch(() => caches.match(e.request).then(r => r || caches.match('./index.html')))
-  );
+// Cache exclusivamente de recursos públicos de Equipo. Nunca respuestas de Supabase.
+const CACHE='equipo-v6';
+const PAGINA=['./','./index.html','./manifest.webmanifest','./icono-180.png','./icono-192.png','./icono-512.png'];
+const permitidas=new Set(PAGINA.map(p=>new URL(p,self.registration.scope).href));
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(PAGINA)).then(()=>self.skipWaiting())));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('equipo-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+self.addEventListener('fetch',e=>{
+ const req=e.request;
+ if(req.method!=='GET'||!permitidas.has(req.url))return;
+ e.respondWith((async()=>{
+  const cache=await caches.open(CACHE);
+  try{
+   const r=await fetch(req);
+   if(r.ok&&!r.redirected){try{await cache.put(req,r.clone());}catch{}}
+   return r;
+  }catch{
+   const guardada=await cache.match(req);
+   if(guardada)return guardada;
+   if(req.mode==='navigate'){const pagina=await cache.match('./index.html');if(pagina)return pagina;}
+   return Response.error();
+  }
+ })());
 });
