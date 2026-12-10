@@ -11,15 +11,15 @@ function authContext(fetcher){
  const script=scripts.find(s=>s.includes('class SinSesion'));
  const start=script.indexOf('class SinSesion'),end=script.indexOf('async function salir()',start);
  assert.ok(start>=0&&end>start);
- const ctx=vm.createContext({fetch:fetcher,AbortSignal,Date,SUPABASE_URL:'https://example.test',SUPABASE_KEY:'test',leer:()=>({access_token:'old',refresh_token:'refresh',expira:Date.now()+60000}),escribir:()=>{}});
- vm.runInContext(script.slice(start,end)+';globalThis.api={rpc,token,olvidarSesion,get:()=>sesion};',ctx);
+ const ctx=vm.createContext({fetch:fetcher,AbortSignal,Date,SUPABASE_URL:'https://example.test',SUPABASE_KEY:'test',LS_SESION:'test_session',leer:()=>({access_token:'old',refresh_token:'refresh',expira:Date.now()+60000}),escribir:()=>{}});
+ vm.runInContext(script.slice(start,end)+';globalThis.api={rpc,token,olvidarSesion,get:()=>sesion,set:s=>{sesion=s;}};',ctx);
  return ctx.api;
 }
 test('Respuesta antigua no invalida sesión nueva',async()=>{
- let resolve;const api=authContext(()=>new Promise(r=>resolve=r));
- const p=api.rpc('agenda_equipo');await Promise.resolve();await Promise.resolve();
- api.olvidarSesion();resolve({ok:false,status:401,text:async()=>''});
- await assert.rejects(p,e=>e.constructor.name==='OperacionObsoleta');
+ let resolve,started;const ready=new Promise(r=>started=r);const api=authContext(()=>new Promise(r=>{resolve=r;started();}));
+ const p=api.rpc('agenda_equipo');await ready;
+ api.olvidarSesion();api.set({access_token:'new',expira:Date.now()+60000});resolve({ok:false,status:401,text:async()=>''});
+ await assert.rejects(p,e=>e.constructor.name==='OperacionObsoleta');assert.equal(api.get().access_token,'new');
 });
 test('Error temporal de servidor no borra sesión',async()=>{
  const api=authContext(async()=>({ok:false,status:503,text:async()=>''}));
