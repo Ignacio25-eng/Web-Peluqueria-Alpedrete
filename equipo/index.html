@@ -464,7 +464,8 @@ function mostrarLogin(mensaje) {
   datos=null; semanaCargada=''; servicios=null; yo=null; cerrarHoja();
   $('contenido').textContent=''; $('vistaFichar').textContent=''; $('proximasInicio').textContent=''; $('nombrePerfil').textContent=''; $('avatarPerfil').textContent='';
   fichajes=[]; versionCargaAgenda++; versionCargaFichajes++;
-  $('buscarCita').value='';
+  $('buscarCita').value=''; $('hola').textContent=''; $('chips').textContent=''; $('pie').textContent=''; $('tiempoInicio').textContent=''; $('totalInicio').textContent='—'; $('pendientesInicio').textContent='—'; $('estadoSync').textContent='Sin actualización en esta sesión.'; $('toast').hidden=true; $('toast').textContent=''; $('contenido').classList.remove('cargando');
+  mesFichajes=hoy().slice(0,7); mesFichajesCargado=null;
   $('pantallaApp').hidden = true;
   $('pantallaLogin').hidden = false;
   $('errorLogin').hidden = !mensaje;
@@ -499,15 +500,13 @@ async function empezar() {
   }
   yo = r;
   ultimaActividad=Date.now();
-  if (vista.filtro == null) vista.filtro = yo.trabajadora_id ?? 'todas';
+  if (vista.filtro !== 'todas') vista.filtro = yo.trabajadora_id ?? 'todas';
   $('hola').textContent = yo.trabajadora_id ? `Hola, ${yo.nombre}` : 'Agenda del salón';
   $('pantallaLogin').hidden = true;
   $('pantallaApp').hidden = false;
   $('nombrePerfil').textContent = yo.nombre || 'Equipo del salón';
   $('avatarPerfil').textContent = $('nombrePerfil').textContent.charAt(0).toUpperCase();
   cambiarTab('inicio');
-  await cargar(true);
-  cargarEstadoFichaje();
 }
 
 function cambiarTab(tab) {
@@ -521,7 +520,7 @@ function cambiarTab(tab) {
   $('vistaPerfil').hidden = tab !== 'perfil';
   if(tab==='perfil'){ $('prefAgenda').value=vista.modo; $('prefFiltro').value=vista.filtro==='todas'?'todas':'propia'; $('prefFiltro').disabled=!yo?.trabajadora_id; }
   if (tab === 'inicio') {
-    vista.fecha=hoy(); pintarResumenInicio();
+    vista.fecha=hoy(); pintarResumenInicio(); cargar(true);
     $('fechaInicio').textContent = new Date().toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
     cargarEstadoFichaje();
   }
@@ -534,8 +533,9 @@ function cambiarTab(tab) {
 let versionCargaAgenda=0, agendaError=false, resumenAvisos=null, recordatoriosVistos=new Set();
 async function cargar(forzar = false) {
   const lunes = lunesDe(vista.fecha);
-  if (!forzar && lunes === semanaCargada && datos) { pintar(); return; }
   const version=++versionCargaAgenda, usuario=yo;
+  if (!usuario||!sesion)return;
+  if (!forzar && lunes === semanaCargada && datos&&!agendaError) { $('contenido').classList.remove('cargando'); pintar(); return; }
   $('contenido').classList.add('cargando');
   try {
     const d = await rpc('agenda_equipo', { p_desde: lunes, p_hasta: masDias(lunes, 6) });
@@ -812,7 +812,7 @@ async function pintarHoras(cont, { trabajadora, fecha, duracion: min, ignorar = 
   const pedido = (pintarHoras.ultimo = {});
   try {
     const r = await rpc('equipo_horas_libres', { p_trabajadora: trabajadora, p_fecha: fecha, p_duracion: min, p_ignorar_cita: ignorar });
-    if (pedido !== pintarHoras.ultimo) return;   // ya se ha pedido otra cosa
+    if (pedido !== pintarHoras.ultimo || !cont.isConnected) return;   // ya se ha pedido otra cosa
     if (!r.horas.length) { cont.innerHTML = `<p class="ayuda">${esc(r.motivo || 'No hay horas libres.')}</p>`; return; }
     cont.innerHTML = `<div class="horas">${r.horas.map(h => `<button type="button" data-hora="${h}" aria-pressed="false">${h}</button>`).join('')}</div>`;
     cont.querySelectorAll('[data-hora]').forEach(b => b.addEventListener('click', () => {
@@ -1046,7 +1046,7 @@ function abrirCancelar(c) {
 //  FICHAR (registro de jornada)
 // ══════════════════════════════════════════════════
 let mesFichajes = hoy().slice(0, 7);   // 'AAAA-MM'
-let fichajes = [];
+let fichajes = [], mesFichajesCargado=null;
 
 // Días con sus tramos y el tiempo trabajado (igual que en la app del salón)
 function jornadas(lista) {
@@ -1125,11 +1125,12 @@ async function cargarFichajes() {
   const usuario = yo, version=++versionCargaFichajes;
   const [a, m] = mesFichajes.split('-').map(Number);
   const desde = `${mesFichajes}-01`, hasta = iso(new Date(a, m, 0));
+  if(mesFichajesCargado!==mesFichajes)fichajes=[];
   pintarFichar(true);
   try {
     const registros = await rpc('mis_fichajes', { p_desde: desde, p_hasta: hasta });
     if (version!==versionCargaFichajes||yo !== usuario || mesFichajes !== desde.slice(0, 7) || !sesion) return;
-    fichajes = registros;
+    fichajes = registros; mesFichajesCargado=mesFichajes;
     const dia = hoy();
     if (desde <= dia && dia <= hasta) {
       versionEstadoFichaje++;
@@ -1137,6 +1138,7 @@ async function cargarFichajes() {
     }
     pintarFichar();
   } catch (err) {
+    if(version!==versionCargaFichajes||yo!==usuario)return;
     if (err instanceof SinSesion) { mostrarLogin(textoError(err)); return; }
     if(version===versionCargaFichajes&&yo===usuario&&sesion)$('vistaFichar').innerHTML = `<p class="error">${esc(textoError(err))}</p>`;
   }
@@ -1207,8 +1209,8 @@ document.querySelectorAll('[data-vista]').forEach(b => b.addEventListener('click
   vista.modo = b.dataset.vista; guardarVista(); pintar();
 }));
 document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => cambiarTab(b.dataset.tab)));
-$('agendaHoyInicio').addEventListener('click',()=>{vista.fecha=hoy();vista.modo='dia';vista.filtro=yo?.trabajadora_id??'todas';cambiarTab('agenda');cargar();});
-$('nuevaInicio').addEventListener('click', async () => { cambiarTab('agenda'); vista.fecha=hoy(); await cargar(); if(datos && semanaCargada===lunesDe(vista.fecha)) abrirNuevaCita(); });
+$('agendaHoyInicio').addEventListener('click',()=>{vista.fecha=hoy();vista.modo='dia';vista.filtro=yo?.trabajadora_id??'todas';cambiarTab('agenda');});
+$('nuevaInicio').addEventListener('click', async () => { vista.fecha=hoy(); cambiarTab('agenda'); await cargar(); if(datos && semanaCargada===lunesDe(vista.fecha)) abrirNuevaCita(); });
 new MutationObserver(() => { $('estadoInicio').textContent = $('estadoFichajeTab').textContent || 'Consulta tu estado de fichaje.'; }).observe($('estadoFichajeTab'), {childList:true,subtree:true,characterData:true});
 $('btnAntes').addEventListener('click', () => { vista.fecha = masDias(vista.fecha, vista.modo === 'dia' ? -1 : -7); cargar(); });
 $('btnDespues').addEventListener('click', () => { vista.fecha = masDias(vista.fecha, vista.modo === 'dia' ? 1 : 7); cargar(); });
@@ -1276,7 +1278,7 @@ $('cambiarClave').addEventListener('click',()=>{
  });
 });
 function pintarConexion(){ $('estadoConexion').textContent=navigator.onLine?'Red disponible (no garantiza conexión con el servidor).':'Sin conexión a Internet. Los cambios requieren conexión.'; }
-window.addEventListener('online',pintarConexion);window.addEventListener('offline',pintarConexion);pintarConexion();
+window.addEventListener('online',pintarConexion);window.addEventListener('offline',()=>{pintarConexion();if(yo)pintarResumenInicio();});pintarConexion();
 $('consultarClientas').addEventListener('click',()=>{
  abrirHoja('Buscar clientas','<div class="campo"><label for="consultaClienta">Nombre o teléfono</label><input id="consultaClienta" type="search" autocomplete="off" maxlength="80"></div><div id="consultaResultados" role="status">Escribe al menos dos caracteres.</div>');
  const campo=$('consultaClienta'), salida=$('consultaResultados'), usuario=yo;let timer,version=0;
