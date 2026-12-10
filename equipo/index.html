@@ -226,6 +226,7 @@
  .ajustes-titulo{font-size:1.65rem;margin:8px 0 16px}.ajustes-label{font-size:.75rem;text-transform:uppercase;letter-spacing:.07em;color:var(--mid);margin:18px 4px 8px}.perfil-cab{display:flex;align-items:center;gap:14px}.avatar{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:var(--cream-dark);color:var(--charcoal);font-size:1.5rem;font-weight:bold}.perfil-cab p{margin:0}.temas-grid{border:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.tema-tarjeta{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:.85rem;cursor:pointer}.mini-tema{width:100%;height:64px;border:2px solid #aaa;border-radius:10px;padding:8px;display:grid;gap:5px;grid-template-columns:1fr 1fr}.mini-tema i{grid-column:span 2;height:8px;background:#994668;border-radius:4px}.mini-tema b{background:#fff;border-radius:4px}.mini-predeterminado{background:#f2dbe5}.mini-claro{background:#ddd}.mini-oscuro{background:#111}.mini-oscuro b{background:#555}.mini-claro i,.mini-oscuro i{background:#888}.tema-tarjeta input:checked + .mini-tema{outline:2px solid var(--rose-deep);outline-offset:2px}.ajuste-fila{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--cream-dark)}.ajuste-fila select{max-width:55%;background:var(--cream);color:var(--charcoal);padding:8px;border:1px solid var(--cream-dark);border-radius:8px}.inicio-card details{padding:12px 0}.inicio-card details+details{border-top:1px solid var(--cream-dark)}.inicio-card summary{cursor:pointer;font-weight:bold}.inicio-card details p{margin-top:12px}.tabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#btnSalir{display:none}
 .ajuste-ayuda{font-size:.85rem;line-height:1.45;color:var(--mid);margin:4px 0 12px}
 .resumen-cab{display:flex;align-items:center;justify-content:space-between;gap:12px}.hora-inicio{font-size:1.75rem;color:var(--rose-deep);font-variant-numeric:tabular-nums}.tiempo-inicio{font-weight:700}.resumen-metricas{display:grid;grid-template-columns:1fr 1fr;gap:10px}.resumen-metricas div{background:var(--cream);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:4px}.resumen-metricas strong{font-size:1.8rem;color:var(--charcoal)}.resumen-metricas span{font-size:.85rem;color:var(--mid)}.enlace-inicio{color:var(--rose-deep);font-weight:bold;min-height:44px}.proxima-inicio{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--cream-dark);align-items:flex-start}.proxima-inicio time{font-weight:bold;color:var(--rose-deep);min-width:48px}.proxima-inicio div{min-width:0;overflow-wrap:anywhere}.proxima-inicio small{display:block;color:var(--mid)}.inicio-grid button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--charcoal)}.inicio-grid svg{width:26px;height:26px;fill:none;stroke:var(--rose-deep);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.accesos-titulo{font-size:1.15rem;margin:16px 0 10px}.btn,.btn-sec,.inicio-grid button,.tabs button{transition:background-color .15s,color .15s}@media(prefers-reduced-motion:reduce){.btn,.btn-sec,.inicio-grid button,.tabs button{transition:none}}
+body{font-size:1rem} input,select,textarea{font-size:max(16px,1rem)} .ajuste-fila{flex-wrap:wrap}.ajuste-fila select{max-width:100%;min-width:0}.inicio-grid button,.tabs button{overflow-wrap:anywhere;min-width:0}.temas-grid{padding:0}.tema-tarjeta{min-width:0;overflow-wrap:anywhere}.resumen-cab{flex-wrap:wrap}.instalar-estado{margin:8px 0}.tabs button{line-height:1.15}
 </style>
 </head>
 <body>
@@ -291,7 +292,7 @@
 <h3 class="ajustes-label">Cuenta y seguridad</h3>
 <section class="inicio-card"><h2>Seguridad y privacidad</h2><p>Usa tu cuenta individual. No compartas tu contraseña. Para cambiarla o recuperarla, contacta con Begoña.</p><p class="ajuste-ayuda">Cerrar sesión protege tu cuenta si otra persona utiliza este dispositivo. Tendrás que identificarte de nuevo.</p><button class="btn-sec" id="salirPerfil" type="button">Cerrar sesión</button></section>
 <h3 class="ajustes-label">Aplicación</h3>
-<section class="inicio-card"><details><summary>Instalar aplicación</summary><p class="ajuste-ayuda">Añade Equipo a la pantalla de inicio para acceder como a una app.</p><p>iPhone: Safari → Compartir → Añadir a pantalla de inicio. Android: Chrome → menú → Instalar aplicación.</p></details><details><summary>Ayuda y soporte</summary><p class="ajuste-ayuda">Qué hacer si tienes problemas con la aplicación.</p><p>Contacta con Begoña si tienes problemas de acceso, agenda o fichajes.</p></details><details><summary>Información de la aplicación</summary><p class="ajuste-ayuda">Consulta la versión y los requisitos de conexión.</p><p>Equipo · Ajustes v1.1. Necesita Internet para consultar y modificar citas y fichajes.</p></details></section>
+<section class="inicio-card"><details><summary>Instalar aplicación</summary><p class="ajuste-ayuda">Añade Equipo a la pantalla de inicio para acceder como a una app.</p><p id="instalarEstado" class="instalar-estado" role="status">Consulta las opciones de instalación de tu navegador.</p><button id="instalarEquipo" class="btn" type="button" hidden>Instalar aplicación</button></details><details><summary>Ayuda y soporte</summary><p class="ajuste-ayuda">Qué hacer si tienes problemas con la aplicación.</p><p>Contacta con Begoña si tienes problemas de acceso, agenda o fichajes.</p></details><details><summary>Información de la aplicación</summary><p class="ajuste-ayuda">Consulta la versión y los requisitos de conexión.</p><p>Equipo · Ajustes v1.1. Necesita Internet para consultar y modificar citas y fichajes.</p></details></section>
 </main>
   <main id="vistaAgenda">
     <div class="pie" id="pie"></div>
@@ -508,11 +509,12 @@ function cambiarTab(tab) {
   $('vistaPerfil').hidden = tab !== 'perfil';
   if(tab==='perfil'){ $('prefAgenda').value=vista.modo; $('prefFiltro').value=vista.filtro==='todas'?'todas':'propia'; $('prefFiltro').disabled=!yo?.trabajadora_id; }
   if (tab === 'inicio') {
-    vista.fecha=hoy(); pintarResumenInicio(); cargar();
+    vista.fecha=hoy(); pintarResumenInicio();
     $('fechaInicio').textContent = new Date().toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
     cargarEstadoFichaje();
   }
   window.scrollTo(0, 0);
+  if (tab === 'agenda') cargar();
   if (tab === 'fichar') cargarFichajes();
 }
 
@@ -1176,9 +1178,22 @@ $('btnDespues').addEventListener('click', () => { vista.fecha = masDias(vista.fe
 $('btnHoy').addEventListener('click', () => { vista.fecha = hoy(); cargar(); });
 $('btnSalir').addEventListener('click', salir);
 $('salirPerfil').addEventListener('click',()=>{if(confirm('¿Cerrar sesión?')) salir();});
-function tamTexto(v){const sizes={normal:'',grande:'112.5%',pequeno:'93.75%'};if(!Object.hasOwn(sizes,v))v='normal';document.documentElement.style.fontSize=sizes[v];$('tamTexto').value=v;escribir('equipo_texto',v);}
+function tamTexto(v){const sizes={normal:'17px',grande:'23px',pequeno:'14px'};if(!Object.hasOwn(sizes,v))v='normal';document.documentElement.style.fontSize=sizes[v];$('tamTexto').value=v;escribir('equipo_texto',v);}
 tamTexto(leer('equipo_texto')||'normal');
 $('tamTexto').addEventListener('change',e=>tamTexto(e.target.value));
+let instalacionPendiente=null;
+const modoInstalado=window.matchMedia('(display-mode: standalone)');
+function pintarInstalacion(){
+ const instalada=modoInstalado.matches||navigator.standalone===true;
+ const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ $('instalarEquipo').hidden=instalada||!instalacionPendiente;
+ $('instalarEstado').textContent=instalada?'Aplicación instalada.':instalacionPendiente?'Pulsa el botón para abrir la confirmación de instalación.':ios?'En Safari, pulsa Compartir y Añadir a pantalla de inicio.': 'Abre el menú de Chrome o Edge y busca Instalar aplicación o Añadir a pantalla de inicio, si está disponible.';
+}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();instalacionPendiente=e;pintarInstalacion();});
+window.addEventListener('appinstalled',()=>{instalacionPendiente=null;$('instalarEquipo').hidden=true;$('instalarEstado').textContent='Instalación completada.';});
+modoInstalado.addEventListener?.('change',pintarInstalacion);
+$('instalarEquipo').addEventListener('click',async()=>{const p=instalacionPendiente;if(!p)return;instalacionPendiente=null;$('instalarEquipo').disabled=true;try{await p.prompt();await p.userChoice;}catch{}finally{$('instalarEquipo').disabled=false;pintarInstalacion();}});
+pintarInstalacion();
 $('prefAgenda').addEventListener('change',e=>{vista.modo=e.target.value;guardarVista();pintar();});
 $('prefFiltro').addEventListener('change',e=>{vista.filtro=e.target.value==='propia'&&yo?.trabajadora_id?yo.trabajadora_id:'todas';guardarVista();pintar();});
 $('syncManual').addEventListener('click',async()=>{const b=$('syncManual');b.disabled=true;$('estadoSync').textContent='Actualizando…';try{await cargar(true);cargarEstadoFichaje();}finally{b.disabled=false;}});
