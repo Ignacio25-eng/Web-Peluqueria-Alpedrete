@@ -555,6 +555,7 @@ async function cargar(forzar = false) {
     if (!datos || semanaCargada !== lunes) { datos = null; pintar(); }
     agendaError=true;
     $('estadoSync').textContent = 'No se pudo actualizar la agenda.';
+    $('resultadosEquipo').textContent='No se han podido comprobar los resultados del salón.';
     pintarResumenInicio();
     $('pie').innerHTML = `<span class="aviso">${esc(textoError(err))}</span>`;
   } finally {
