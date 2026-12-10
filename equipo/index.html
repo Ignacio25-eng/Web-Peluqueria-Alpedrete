@@ -454,6 +454,7 @@ function mostrarLogin(mensaje) {
   $('estadoFichajeTab').hidden = true;
   $('estadoFichajeTab').textContent = '';
   jornadaInicio=null;
+  fichajes=[]; versionCargaAgenda++; versionCargaFichajes++;
   $('buscarCita').value='';
   $('pantallaApp').hidden = true;
   $('pantallaLogin').hidden = false;
@@ -520,23 +521,26 @@ function cambiarTab(tab) {
 }
 
 // ── Carga de la semana que se está viendo ──
+let versionCargaAgenda=0;
 async function cargar(forzar = false) {
   const lunes = lunesDe(vista.fecha);
   if (!forzar && lunes === semanaCargada && datos) { pintar(); return; }
+  const version=++versionCargaAgenda, usuario=yo;
   $('contenido').classList.add('cargando');
   try {
     const d = await rpc('agenda_equipo', { p_desde: lunes, p_hasta: masDias(lunes, 6) });
-    if (lunesDe(vista.fecha) !== lunes) return;   // mientras tanto se ha cambiado de semana
+    if (version!==versionCargaAgenda||yo!==usuario||!sesion||lunesDe(vista.fecha) !== lunes) return;   // mientras tanto se ha cambiado de semana
     datos = d; semanaCargada = lunes;
     $('estadoSync').textContent = 'Agenda actualizada: '+new Date().toLocaleString('es-ES');
     pintar();
   } catch (err) {
+    if(version!==versionCargaAgenda||yo!==usuario)return;
     if (err instanceof SinSesion) { mostrarLogin(textoError(err)); return; }
     if (!datos || semanaCargada !== lunes) { datos = null; pintar(); }
     $('estadoSync').textContent = 'No se pudo actualizar la agenda.';
     $('pie').innerHTML = `<span class="aviso">${esc(textoError(err))}</span>`;
   } finally {
-    $('contenido').classList.remove('cargando');
+    if(version===versionCargaAgenda)$('contenido').classList.remove('cargando');
   }
 }
 
@@ -1080,6 +1084,7 @@ function cargarEstadoFichaje() {
   });
 }
 
+let versionCargaFichajes=0, fichajeEnCurso=false;
 async function cargarFichajes() {
   // Cada fichaje va a nombre de una trabajadora: el usuario del salón no ficha
   if (!yo?.trabajadora_id) {
@@ -1093,13 +1098,13 @@ async function cargarFichajes() {
       </div>`;
     return;
   }
-  const usuario = yo;
+  const usuario = yo, version=++versionCargaFichajes;
   const [a, m] = mesFichajes.split('-').map(Number);
   const desde = `${mesFichajes}-01`, hasta = iso(new Date(a, m, 0));
   pintarFichar(true);
   try {
     const registros = await rpc('mis_fichajes', { p_desde: desde, p_hasta: hasta });
-    if (yo !== usuario || mesFichajes !== desde.slice(0, 7) || !sesion) return;
+    if (version!==versionCargaFichajes||yo !== usuario || mesFichajes !== desde.slice(0, 7) || !sesion) return;
     fichajes = registros;
     const dia = hoy();
     if (desde <= dia && dia <= hasta) {
@@ -1109,7 +1114,7 @@ async function cargarFichajes() {
     pintarFichar();
   } catch (err) {
     if (err instanceof SinSesion) { mostrarLogin(textoError(err)); return; }
-    $('vistaFichar').innerHTML = `<p class="error">${esc(textoError(err))}</p>`;
+    if(version===versionCargaFichajes&&yo===usuario&&sesion)$('vistaFichar').innerHTML = `<p class="error">${esc(textoError(err))}</p>`;
   }
 }
 
@@ -1129,7 +1134,7 @@ function pintarFichar(cargando = false) {
         <div class="ahora" id="relojAhora">${horaDe(new Date())}</div>
         <div class="estado${dentro ? ' dentro' : ''}">${cargando ? 'Cargando…' : dentro ? `Trabajando desde las ${horaDe(new Date(desde.momento))}` : 'Ahora no estás fichada'}</div>
       </div>
-      <button class="boton-fichar ${dentro ? 'salida' : 'entrada'}" id="btnFichar" type="button"${cargando ? ' disabled' : ''}>
+      <button class="boton-fichar ${dentro ? 'salida' : 'entrada'}" id="btnFichar" type="button"${cargando || fichajeEnCurso ? ' disabled' : ''}>
         ${dentro ? 'Fichar la salida' : 'Fichar la entrada'}
       </button>
       <p class="error" id="errorFichar" role="alert" hidden></p>` : ''}
@@ -1139,6 +1144,7 @@ function pintarFichar(cargando = false) {
         <div class="titulo-fecha">${esc(nombreMes)}<small>${dias.length ? `${duracion(total)} horas` : 'Sin fichajes'}</small></div>
         <button class="flecha" id="fDespues" type="button" aria-label="Mes siguiente"${esteMes ? ' disabled style="opacity:.3"' : ''}>›</button>
       </div>
+      <p class="ayuda">${cargando?'Consultando registros…':`Horas cerradas: ${duracion(total)} · Días con fichajes: ${dias.length} · Jornadas abiertas: ${dias.filter(d=>d.abierta).length}`}</p>
       ${dias.map(d => `
         <div class="linea-f${d.aviso ? ' mal' : ''}">
           <span class="d">${esc(may(fmt(d.dia, { weekday: 'short', day: 'numeric' })))}</span>
@@ -1154,16 +1160,19 @@ function pintarFichar(cargando = false) {
 }
 
 async function fichar(tipo) {
-  const b = $('btnFichar');
-  b.disabled = true; b.textContent = 'Fichando…';
-  try {
-    const r = await rpc('fichar', { p_tipo: tipo });
-    if (!r.ok) { $('errorFichar').textContent = r.error; $('errorFichar').hidden = false; b.disabled = false; b.textContent = tipo === 'salida' ? 'Fichar la salida' : 'Fichar la entrada'; return; }
-    aviso(`${tipo === 'entrada' ? 'Entrada' : 'Salida'} fichada a las ${r.hora}.`);
-    await cargarFichajes();
-  } catch (err) {
-    $('errorFichar').textContent = textoError(err); $('errorFichar').hidden = false;
-    b.disabled = false; b.textContent = tipo === 'salida' ? 'Fichar la salida' : 'Fichar la entrada';
+  if(fichajeEnCurso||!sesion||!yo?.trabajadora_id)return;
+  const b=$('btnFichar'),usuario=yo;if(!b)return;
+  fichajeEnCurso=true;b.disabled=true;b.textContent='Fichando…';
+  let mensaje='';
+  try{
+    const r=await rpc('fichar',{p_tipo:tipo});
+    if(yo!==usuario||!sesion)return;
+    if(!r.ok)mensaje=r.error||'No se pudo fichar.';
+    else aviso((tipo==='entrada'?'Entrada':'Salida')+' fichada a las '+r.hora+'.');
+  }catch(err){mensaje='No se pudo confirmar el fichaje. Comprueba los registros antes de repetirlo.';}
+  finally{
+    fichajeEnCurso=false;
+    if(yo===usuario&&sesion){await cargarFichajes();if(mensaje){const e=$('errorFichar');if(e){e.textContent=mensaje;e.hidden=false;}else aviso(mensaje);}}
   }
 }
 
@@ -1250,6 +1259,7 @@ function ponerAlDia() {
   } else if (vista.tab === 'inicio') {
     vista.fecha=hoy(); cargar(true); cargarEstadoFichaje();
   } else if (vista.tab === 'fichar') {
+    if(fichajeEnCurso)return;
     cargarFichajes();
     if (mesFichajes !== hoy().slice(0, 7)) cargarEstadoFichaje();
   }
