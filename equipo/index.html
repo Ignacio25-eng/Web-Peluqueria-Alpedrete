@@ -225,6 +225,7 @@
   .tabs {padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
  .ajustes-titulo{font-size:1.65rem;margin:8px 0 16px}.ajustes-label{font-size:.75rem;text-transform:uppercase;letter-spacing:.07em;color:var(--mid);margin:18px 4px 8px}.perfil-cab{display:flex;align-items:center;gap:14px}.avatar{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:var(--cream-dark);color:var(--charcoal);font-size:1.5rem;font-weight:bold}.perfil-cab p{margin:0}.temas-grid{border:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.tema-tarjeta{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:.85rem;cursor:pointer}.mini-tema{width:100%;height:64px;border:2px solid #aaa;border-radius:10px;padding:8px;display:grid;gap:5px;grid-template-columns:1fr 1fr}.mini-tema i{grid-column:span 2;height:8px;background:#994668;border-radius:4px}.mini-tema b{background:#fff;border-radius:4px}.mini-predeterminado{background:#f2dbe5}.mini-claro{background:#ddd}.mini-oscuro{background:#111}.mini-oscuro b{background:#555}.mini-claro i,.mini-oscuro i{background:#888}.tema-tarjeta input:checked + .mini-tema{outline:2px solid var(--rose-deep);outline-offset:2px}.ajuste-fila{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--cream-dark)}.ajuste-fila select{max-width:55%;background:var(--cream);color:var(--charcoal);padding:8px;border:1px solid var(--cream-dark);border-radius:8px}.inicio-card details{padding:12px 0}.inicio-card details+details{border-top:1px solid var(--cream-dark)}.inicio-card summary{cursor:pointer;font-weight:bold}.inicio-card details p{margin-top:12px}.tabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#btnSalir{display:none}
 .ajuste-ayuda{font-size:.85rem;line-height:1.45;color:var(--mid);margin:4px 0 12px}
+.resumen-cab{display:flex;align-items:center;justify-content:space-between;gap:12px}.hora-inicio{font-size:1.75rem;color:var(--rose-deep);font-variant-numeric:tabular-nums}.tiempo-inicio{font-weight:700}.resumen-metricas{display:grid;grid-template-columns:1fr 1fr;gap:10px}.resumen-metricas div{background:var(--cream);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:4px}.resumen-metricas strong{font-size:1.8rem;color:var(--charcoal)}.resumen-metricas span{font-size:.85rem;color:var(--mid)}.enlace-inicio{color:var(--rose-deep);font-weight:bold;min-height:44px}.proxima-inicio{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--cream-dark);align-items:flex-start}.proxima-inicio time{font-weight:bold;color:var(--rose-deep);min-width:48px}.proxima-inicio div{min-width:0;overflow-wrap:anywhere}.proxima-inicio small{display:block;color:var(--mid)}.inicio-grid button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--charcoal)}.inicio-grid svg{width:26px;height:26px;fill:none;stroke:var(--rose-deep);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.accesos-titulo{font-size:1.15rem;margin:16px 0 10px}.btn,.btn-sec,.inicio-grid button,.tabs button{transition:background-color .15s,color .15s}@media(prefers-reduced-motion:reduce){.btn,.btn-sec,.inicio-grid button,.tabs button{transition:none}}
 </style>
 </head>
 <body>
@@ -272,9 +273,11 @@
   </header>
 
   <main id="vistaInicio" hidden>
-    <section class="inicio-card"><h2>Tu jornada</h2><p id="fechaInicio"></p><p id="estadoInicio" aria-live="polite">Consulta tu estado de fichaje.</p><button class="btn" type="button" data-tab="fichar">Ir a fichajes</button></section>
-    <div class="inicio-grid"><button type="button" data-tab="agenda">Mi agenda</button><button type="button" id="nuevaInicio">Nueva cita</button><button type="button" data-tab="fichar">Mis fichajes</button><button type="button" data-tab="perfil">Configuración</button></div>
-  </main>
+<section class="inicio-card jornada-resumen"><div class="resumen-cab"><div><h2>Tu jornada</h2><p id="fechaInicio"></p></div><strong id="horaInicio" class="hora-inicio"></strong></div><p id="estadoInicio" aria-live="polite">Consulta tu estado de fichaje.</p><p id="tiempoInicio" class="tiempo-inicio"></p><button class="btn" type="button" data-tab="fichar">Ir a fichajes</button></section>
+<section class="inicio-card"><h2 id="tituloResumen">Citas de hoy</h2><p id="avisoResumen" role="status">Cargando agenda…</p><div class="resumen-metricas"><div><strong id="totalInicio">—</strong><span>Citas activas</span></div><div><strong id="pendientesInicio">—</strong><span>Por comenzar</span></div></div></section>
+<section class="inicio-card"><div class="resumen-cab"><h2>Próximas citas</h2><button class="enlace-inicio" id="agendaHoyInicio" type="button">Ver agenda</button></div><div id="proximasInicio"></div></section>
+<h2 class="accesos-titulo">Accesos rápidos</h2><div class="inicio-grid"><button type="button" data-tab="agenda"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>Mi agenda</button><button type="button" id="nuevaInicio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M12 11v6m-3-3h6"/></svg>Nueva cita</button><button type="button" data-tab="fichar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Mis fichajes</button><button type="button" data-tab="perfil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg>Configuración</button></div>
+</main>
   <main id="vistaPerfil" hidden>
 <h1 class="ajustes-titulo">Configuración</h1>
 <section class="inicio-card perfil-cab"><span class="avatar" id="avatarPerfil" aria-hidden="true"></span><div><h2 id="nombrePerfil"></h2><p>Equipo · Begoña Granero</p></div></section>
@@ -449,6 +452,7 @@ function guardarVista() { escribir(LS_VISTA, { modo: vista.modo, filtro: vista.f
 function mostrarLogin(mensaje) {
   $('estadoFichajeTab').hidden = true;
   $('estadoFichajeTab').textContent = '';
+  jornadaInicio=null;
   $('pantallaApp').hidden = true;
   $('pantallaLogin').hidden = false;
   $('errorLogin').hidden = !mensaje;
@@ -504,6 +508,7 @@ function cambiarTab(tab) {
   $('vistaPerfil').hidden = tab !== 'perfil';
   if(tab==='perfil'){ $('prefAgenda').value=vista.modo; $('prefFiltro').value=vista.filtro==='todas'?'todas':'propia'; $('prefFiltro').disabled=!yo?.trabajadora_id; }
   if (tab === 'inicio') {
+    vista.fecha=hoy(); pintarResumenInicio(); cargar();
     $('fechaInicio').textContent = new Date().toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
     cargarEstadoFichaje();
   }
@@ -586,7 +591,30 @@ function citasDe(fecha) {
     .sort((a, b) => enMinutos(a.horas[0]) - enMinutos(b.horas[0]) || (persona(a.trabajadora_id)?.nombre || '').localeCompare(persona(b.trabajadora_id)?.nombre || ''));
 }
 
+let jornadaInicio=null;
+function pintarRelojInicio(){
+  $('horaInicio').textContent=horaDe(new Date());
+  const j=jornadaInicio;
+  if(!yo?.trabajadora_id){$('tiempoInicio').textContent='';return;}
+  if(!j||j.dia!==hoy()){$('tiempoInicio').textContent='Tiempo trabajado: sin confirmar';return;}
+  const extra=j.entrada?Math.max(0,(Date.now()-j.entrada)/60000):0;
+  $('tiempoInicio').textContent='Tiempo trabajado hoy: '+duracion(Math.floor(j.total+extra))+' h (estimado)';
+}
+function pintarResumenInicio(){
+  pintarRelojInicio();
+  $('tituloResumen').textContent=yo?.trabajadora_id?'Mis citas de hoy':'Citas del salón hoy';
+  const disponible=datos&&semanaCargada===lunesDe(hoy());
+  const aviso=$('avisoResumen');
+  if(!disponible){aviso.textContent='Agenda de hoy no disponible.';$('totalInicio').textContent='—';$('pendientesInicio').textContent='—';$('proximasInicio').textContent='No hay datos actualizados.';return;}
+  const citas=(datos.citas||[]).filter(c=>c.fecha===hoy()&&!anulada(c)&&(!yo?.trabajadora_id||c.trabajadora_id===yo.trabajadora_id)&&c.horas?.length).sort((a,b)=>enMinutos(a.horas[0])-enMinutos(b.horas[0]));
+  const proximas=citas.filter(c=>enMinutos(c.horas[0])>=enMinutos(horaDe(new Date())));
+  aviso.textContent=agendaDesactualizada()?'Agenda posiblemente desactualizada. Comprueba los cambios con el salón.':'Resumen de la agenda sincronizada.';
+  $('totalInicio').textContent=citas.length;
+  $('pendientesInicio').textContent=proximas.length;
+  $('proximasInicio').innerHTML=proximas.slice(0,3).map(c=>'<div class="proxima-inicio"><time>'+esc(hm(c.horas[0]))+'</time><div><strong>'+esc([c.cliente_nombre,c.cliente_apellido].filter(Boolean).join(' ')||'Sin nombre')+'</strong><small>'+esc(c.servicios||'Servicio sin especificar')+'</small></div></div>').join('')||'<p>No hay más citas previstas para hoy.</p>';
+}
 function pintar() {
+  pintarResumenInicio();
   document.querySelectorAll('[data-vista]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vista === vista.modo)));
   if (vista.modo === 'dia') {
     const rel = vista.fecha === hoy() ? 'Hoy' : vista.fecha === masDias(hoy(), 1) ? 'Mañana' : vista.fecha === masDias(hoy(), -1) ? 'Ayer' : '';
@@ -1018,7 +1046,9 @@ function pintarEstadoFichaje(registros, dia = hoy()) {
   const estado = $('estadoFichajeTab');
   estado.hidden = !yo?.trabajadora_id;
   if (estado.hidden) return;
-  const ultimo = jornadas(registros).find(jornada => jornada.dia === dia)?.validos
+  const j=jornadas(registros).find(jornada=>jornada.dia===dia);
+  jornadaInicio={dia,total:j?.total||0,entrada:j?.abierta?Date.parse(j.validos.at(-1).momento):null}; pintarRelojInicio();
+  const ultimo = j?.validos
     .filter(fichaje => fichaje.tipo === 'entrada' || fichaje.tipo === 'salida').at(-1);
   estado.textContent = ultimo
     ? (ultimo.tipo === 'entrada' ? 'Entrada' : 'Salida') + ' a las ' + horaDe(new Date(ultimo.momento))
@@ -1037,7 +1067,7 @@ function cargarEstadoFichaje() {
   }).catch(() => {
     if (yo === usuario && sesion && versionEstadoFichaje === version) {
       $('estadoFichajeTab').hidden = false;
-      $('estadoFichajeTab').textContent = 'Sin confirmar';
+      $('estadoFichajeTab').textContent = 'Sin confirmar'; jornadaInicio=null; pintarRelojInicio();
     }
   }).finally(() => {
     if (consultaEstadoFichaje?.dia === dia && consultaEstadoFichaje.usuario === usuario) consultaEstadoFichaje = null;
@@ -1138,6 +1168,7 @@ document.querySelectorAll('[data-vista]').forEach(b => b.addEventListener('click
   vista.modo = b.dataset.vista; guardarVista(); pintar();
 }));
 document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => cambiarTab(b.dataset.tab)));
+$('agendaHoyInicio').addEventListener('click',()=>{vista.fecha=hoy();vista.modo='dia';vista.filtro=yo?.trabajadora_id??'todas';cambiarTab('agenda');cargar();});
 $('nuevaInicio').addEventListener('click', async () => { cambiarTab('agenda'); vista.fecha=hoy(); await cargar(); if(datos && semanaCargada===lunesDe(vista.fecha)) abrirNuevaCita(); });
 new MutationObserver(() => { $('estadoInicio').textContent = $('estadoFichajeTab').textContent || 'Consulta tu estado de fichaje.'; }).observe($('estadoFichajeTab'), {childList:true,subtree:true,characterData:true});
 $('btnAntes').addEventListener('click', () => { vista.fecha = masDias(vista.fecha, vista.modo === 'dia' ? -1 : -7); cargar(); });
@@ -1185,7 +1216,7 @@ function ponerAlDia() {
     cargar(true);
     cargarEstadoFichaje();
   } else if (vista.tab === 'inicio') {
-    cargarEstadoFichaje();
+    vista.fecha=hoy(); cargar(true); cargarEstadoFichaje();
   } else if (vista.tab === 'fichar') {
     cargarFichajes();
     if (mesFichajes !== hoy().slice(0, 7)) cargarEstadoFichaje();
@@ -1194,7 +1225,7 @@ function ponerAlDia() {
 document.addEventListener('visibilitychange', ponerAlDia);
 window.addEventListener('online', ponerAlDia);
 setInterval(ponerAlDia, 60000);
-setInterval(() => { const r = $('relojAhora'); if (r) r.textContent = horaDe(new Date()); }, 10000);
+setInterval(() => { if(yo&&vista.tab==='inicio')pintarResumenInicio(); const r = $('relojAhora'); if (r) r.textContent = horaDe(new Date()); }, 10000);
 
 // ── Arranque ──
 (async () => {
