@@ -223,6 +223,7 @@
   button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible {outline:3px solid var(--rose-deep);outline-offset:3px}
   .tabs button[aria-pressed="true"] {background:var(--cream-dark);border-radius:12px}
   .tabs {padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+ .ajustes-titulo{font-size:1.65rem;margin:8px 0 16px}.ajustes-label{font-size:.75rem;text-transform:uppercase;letter-spacing:.07em;color:var(--mid);margin:18px 4px 8px}.perfil-cab{display:flex;align-items:center;gap:14px}.avatar{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:var(--cream-dark);color:var(--charcoal);font-size:1.5rem;font-weight:bold}.perfil-cab p{margin:0}.temas-grid{border:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.tema-tarjeta{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:.85rem;cursor:pointer}.mini-tema{width:100%;height:64px;border:2px solid #aaa;border-radius:10px;padding:8px;display:grid;gap:5px;grid-template-columns:1fr 1fr}.mini-tema i{grid-column:span 2;height:8px;background:#994668;border-radius:4px}.mini-tema b{background:#fff;border-radius:4px}.mini-predeterminado{background:#f2dbe5}.mini-claro{background:#ddd}.mini-oscuro{background:#111}.mini-oscuro b{background:#555}.mini-claro i,.mini-oscuro i{background:#888}.tema-tarjeta input:checked + .mini-tema{outline:2px solid var(--rose-deep);outline-offset:2px}.ajuste-fila{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--cream-dark)}.ajuste-fila select{max-width:55%;background:var(--cream);color:var(--charcoal);padding:8px;border:1px solid var(--cream-dark);border-radius:8px}.inicio-card details{padding:12px 0}.inicio-card details+details{border-top:1px solid var(--cream-dark)}.inicio-card summary{cursor:pointer;font-weight:bold}.inicio-card details p{margin-top:12px}.tabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#btnSalir{display:none}
 </style>
 </head>
 <body>
@@ -274,14 +275,20 @@
     <div class="inicio-grid"><button type="button" data-tab="agenda">Mi agenda</button><button type="button" id="nuevaInicio">Nueva cita</button><button type="button" data-tab="fichar">Mis fichajes</button><button type="button" data-tab="perfil">Configuración</button></div>
   </main>
   <main id="vistaPerfil" hidden>
-    <section class="inicio-card"><h2>Perfil</h2><p id="nombrePerfil"></p></section>
-    <section class="inicio-card"><h2>Apariencia</h2><p>Elige el tema de este dispositivo.</p><fieldset style="border:0"><legend class="rotulo">Tema</legend>
-      <label class="tema-opcion"><input type="radio" name="tema" value="predeterminado"> Predeterminado · Rosa pastel</label>
-      <label class="tema-opcion"><input type="radio" name="tema" value="claro"> Claro · Blanco y gris</label>
-      <label class="tema-opcion"><input type="radio" name="tema" value="oscuro"> Oscuro · Negro y gris</label>
-    </fieldset></section>
-    <section class="inicio-card"><h2>Instalar aplicación</h2><p>iPhone: en Safari, Compartir y Añadir a pantalla de inicio. Android: en Chrome, menú e Instalar aplicación o Añadir a pantalla de inicio.</p></section>
-  </main>
+<h1 class="ajustes-titulo">Configuración</h1>
+<section class="inicio-card perfil-cab"><span class="avatar" id="avatarPerfil" aria-hidden="true"></span><div><h2 id="nombrePerfil"></h2><p>Equipo · Begoña Granero</p></div></section>
+<h3 class="ajustes-label">Personalización</h3>
+<section class="inicio-card"><h2>Apariencia</h2><fieldset class="temas-grid"><legend class="rotulo">Tema del dispositivo</legend>
+<label class="tema-tarjeta"><input type="radio" name="tema" value="predeterminado"><span class="mini-tema mini-predeterminado" aria-hidden="true"><i></i><b></b><b></b></span><span>Original</span></label><label class="tema-tarjeta"><input type="radio" name="tema" value="claro"><span class="mini-tema mini-claro" aria-hidden="true"><i></i><b></b><b></b></span><span>Claro</span></label><label class="tema-tarjeta"><input type="radio" name="tema" value="oscuro"><span class="mini-tema mini-oscuro" aria-hidden="true"><i></i><b></b><b></b></span><span>Oscuro</span></label>
+</fieldset><label class="ajuste-fila" for="tamTexto">Tamaño del texto <select id="tamTexto"><option value="normal">Normal</option><option value="grande">Grande</option><option value="pequeno">Pequeño</option></select></label></section>
+<h3 class="ajustes-label">Preferencias de trabajo</h3>
+<section class="inicio-card"><label class="ajuste-fila" for="prefAgenda">Vista de agenda <select id="prefAgenda"><option value="dia">Día</option><option value="semana">Semana</option></select></label><label class="ajuste-fila" for="prefFiltro">Agenda <select id="prefFiltro"><option value="propia">Mi agenda</option><option value="todas">Todo el equipo</option></select></label></section>
+<section class="inicio-card"><h2>Sincronización</h2><p id="estadoSync" role="status">Sin actualización en esta sesión.</p><button class="btn" id="syncManual" type="button">Actualizar agenda</button></section>
+<h3 class="ajustes-label">Cuenta y seguridad</h3>
+<section class="inicio-card"><h2>Seguridad y privacidad</h2><p>Usa tu cuenta individual. No compartas tu contraseña. Para cambiarla o recuperarla, contacta con Begoña.</p><button class="btn-sec" id="salirPerfil" type="button">Cerrar sesión</button></section>
+<h3 class="ajustes-label">Aplicación</h3>
+<section class="inicio-card"><details><summary>Instalar aplicación</summary><p>iPhone: Safari → Compartir → Añadir a pantalla de inicio. Android: Chrome → menú → Instalar aplicación.</p></details><details><summary>Ayuda y soporte</summary><p>Contacta con Begoña si tienes problemas de acceso, agenda o fichajes.</p></details><details><summary>Información de la aplicación</summary><p>Equipo · Ajustes v1.1. Necesita Internet para consultar y modificar citas y fichajes.</p></details></section>
+</main>
   <main id="vistaAgenda">
     <div class="pie" id="pie"></div>
     <div id="contenido" aria-live="polite"></div>
@@ -290,9 +297,9 @@
 
   <main id="vistaFichar" hidden></main>
 
-  <nav class="tabs" id="tabs" aria-label="Secciones"><button type="button" data-tab="inicio" aria-pressed="false"><span aria-hidden="true">⌂</span>Inicio</button>
-    <button type="button" data-tab="agenda" aria-pressed="true"><span aria-hidden="true">📅</span>Agenda</button>
-    <button type="button" data-tab="fichar" aria-pressed="false"><span aria-hidden="true">⏱</span>Fichar<small id="estadoFichajeTab" hidden></small></button><button type="button" data-tab="perfil" aria-pressed="false"><span aria-hidden="true">⚙</span>Perfil</button>
+  <nav class="tabs" id="tabs" aria-label="Secciones"><button type="button" data-tab="inicio" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>Inicio</button>
+    <button type="button" data-tab="agenda" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>Agenda</button>
+    <button type="button" data-tab="fichar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Fichar<small id="estadoFichajeTab" hidden></small></button><button type="button" data-tab="perfil" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>Perfil</button>
   </nav>
 </div>
 
@@ -412,6 +419,7 @@ async function salir() {
   const t = sesion?.access_token;
   olvidarSesion();
   datos = null; semanaCargada = ''; servicios = null; yo = null;
+  $('estadoSync').textContent = 'Sin actualización en esta sesión.';
   cerrarHoja();
   mostrarLogin();
   if (t) fetch(`${SUPABASE_URL}/auth/v1/logout`, { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${t}` } }).catch(() => { });
@@ -478,6 +486,7 @@ async function empezar() {
   $('pantallaLogin').hidden = true;
   $('pantallaApp').hidden = false;
   $('nombrePerfil').textContent = yo.nombre || 'Equipo del salón';
+  $('avatarPerfil').textContent = $('nombrePerfil').textContent.charAt(0).toUpperCase();
   cambiarTab('inicio');
   await cargar(true);
   cargarEstadoFichaje();
@@ -492,6 +501,7 @@ function cambiarTab(tab) {
   $('vistaFichar').hidden = tab !== 'fichar';
   $('vistaInicio').hidden = tab !== 'inicio';
   $('vistaPerfil').hidden = tab !== 'perfil';
+  if(tab==='perfil'){ $('prefAgenda').value=vista.modo; $('prefFiltro').value=vista.filtro==='todas'?'todas':'propia'; $('prefFiltro').disabled=!yo?.trabajadora_id; }
   if (tab === 'inicio') {
     $('fechaInicio').textContent = new Date().toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
     cargarEstadoFichaje();
@@ -509,10 +519,12 @@ async function cargar(forzar = false) {
     const d = await rpc('agenda_equipo', { p_desde: lunes, p_hasta: masDias(lunes, 6) });
     if (lunesDe(vista.fecha) !== lunes) return;   // mientras tanto se ha cambiado de semana
     datos = d; semanaCargada = lunes;
+    $('estadoSync').textContent = 'Agenda actualizada: '+new Date().toLocaleString('es-ES');
     pintar();
   } catch (err) {
     if (err instanceof SinSesion) { mostrarLogin(textoError(err)); return; }
     if (!datos || semanaCargada !== lunes) { datos = null; pintar(); }
+    $('estadoSync').textContent = 'No se pudo actualizar la agenda.';
     $('pie').innerHTML = `<span class="aviso">${esc(textoError(err))}</span>`;
   } finally {
     $('contenido').classList.remove('cargando');
@@ -1131,6 +1143,13 @@ $('btnAntes').addEventListener('click', () => { vista.fecha = masDias(vista.fech
 $('btnDespues').addEventListener('click', () => { vista.fecha = masDias(vista.fecha, vista.modo === 'dia' ? 1 : 7); cargar(); });
 $('btnHoy').addEventListener('click', () => { vista.fecha = hoy(); cargar(); });
 $('btnSalir').addEventListener('click', salir);
+$('salirPerfil').addEventListener('click',()=>{if(confirm('¿Cerrar sesión?')) salir();});
+function tamTexto(v){const sizes={normal:'',grande:'112.5%',pequeno:'93.75%'};if(!Object.hasOwn(sizes,v))v='normal';document.documentElement.style.fontSize=sizes[v];$('tamTexto').value=v;escribir('equipo_texto',v);}
+tamTexto(leer('equipo_texto')||'normal');
+$('tamTexto').addEventListener('change',e=>tamTexto(e.target.value));
+$('prefAgenda').addEventListener('change',e=>{vista.modo=e.target.value;guardarVista();pintar();});
+$('prefFiltro').addEventListener('change',e=>{vista.filtro=e.target.value==='propia'&&yo?.trabajadora_id?yo.trabajadora_id:'todas';guardarVista();pintar();});
+$('syncManual').addEventListener('click',async()=>{const b=$('syncManual');b.disabled=true;$('estadoSync').textContent='Actualizando…';try{await cargar(true);cargarEstadoFichaje();}finally{b.disabled=false;}});
 $('btnNueva').addEventListener('click', () => { if (datos) abrirNuevaCita(); });
 $('chips').addEventListener('click', e => {
   const b = e.target.closest('[data-filtro]'); if (!b) return;
