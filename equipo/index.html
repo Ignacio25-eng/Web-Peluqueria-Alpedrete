@@ -682,7 +682,7 @@ function agendaDesactualizada() {
 }
 
 function proximaCitaPropia(fecha, citas) {
-  if (fecha !== hoy() || !yo?.trabajadora_id || vista.filtro !== yo.trabajadora_id || agendaDesactualizada()) return null;
+  if (fecha !== hoy() || !yo?.trabajadora_id || vista.filtro !== yo.trabajadora_id || agendaError || !navigator.onLine || agendaDesactualizada()) return null;
   const ahora = enMinutos(horaDe(new Date()));
   return citas.find(cita => !anulada(cita) && enMinutos(cita.horas?.[0]) >= ahora) || null;
 }
@@ -1218,7 +1218,7 @@ document.querySelectorAll('[data-vista]').forEach(b => b.addEventListener('click
 }));
 document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => cambiarTab(b.dataset.tab)));
 $('agendaHoyInicio').addEventListener('click',()=>{vista.fecha=hoy();vista.modo='dia';vista.filtro=yo?.trabajadora_id??'todas';cambiarTab('agenda');});
-$('nuevaInicio').addEventListener('click', async () => { vista.fecha=hoy(); cambiarTab('agenda'); await cargar(); if(datos && semanaCargada===lunesDe(vista.fecha)) abrirNuevaCita(); });
+$('nuevaInicio').addEventListener('click', async () => { vista.fecha=hoy(); cambiarTab('agenda'); await cargar(); if(datos && semanaCargada===lunesDe(vista.fecha) && !agendaError && navigator.onLine) abrirNuevaCita(); else aviso('Actualiza la agenda y comprueba la conexión antes de crear una cita.'); });
 new MutationObserver(() => { $('estadoInicio').textContent = $('estadoFichajeTab').textContent || 'Consulta tu estado de fichaje.'; }).observe($('estadoFichajeTab'), {childList:true,subtree:true,characterData:true});
 $('btnAntes').addEventListener('click', () => { vista.fecha = masDias(vista.fecha, vista.modo === 'dia' ? -1 : -7); cargar(); });
 $('btnDespues').addEventListener('click', () => { vista.fecha = masDias(vista.fecha, vista.modo === 'dia' ? 1 : 7); cargar(); });
@@ -1313,7 +1313,7 @@ pintarInstalacion();
 $('prefAgenda').addEventListener('change',e=>{vista.modo=e.target.value;guardarVista();pintar();});
 $('prefFiltro').addEventListener('change',e=>{vista.filtro=e.target.value==='propia'&&yo?.trabajadora_id?yo.trabajadora_id:'todas';guardarVista();pintar();});
 $('syncManual').addEventListener('click',async()=>{const b=$('syncManual');b.disabled=true;$('estadoSync').textContent='Actualizando…';try{await cargar(true);cargarEstadoFichaje();}finally{b.disabled=false;}});
-$('btnNueva').addEventListener('click', () => { if (datos) abrirNuevaCita(); });
+$('btnNueva').addEventListener('click', () => { if (datos && semanaCargada===lunesDe(vista.fecha) && !agendaError && navigator.onLine) abrirNuevaCita(); else aviso('Actualiza la agenda y comprueba la conexión antes de crear una cita.'); });
 $('chips').addEventListener('click', e => {
   const b = e.target.closest('[data-filtro]'); if (!b) return;
   vista.filtro = b.dataset.filtro === 'todas' ? 'todas' : Number(b.dataset.filtro);
@@ -1335,7 +1335,7 @@ function tocarContenido(e) {
     return;
   }
   const c = e.target.closest('[data-cita]');
-  if (c) { const cita = datos?.citas.find(x => x.id === c.dataset.cita); if (cita) abrirAcciones(cita); }
+  if (c) { const cita = datos?.citas.find(x => x.id === c.dataset.cita); if (cita && editable(cita)) abrirAcciones(cita); }
 }
 $('contenido').addEventListener('click', tocarContenido);
 $('contenido').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-cita]')) tocarContenido(e); });
