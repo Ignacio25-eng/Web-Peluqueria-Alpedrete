@@ -34,3 +34,26 @@ test('Cache devuelve recurso público guardado si falla la red',async()=>{
  vm.runInNewContext(sw,{URL,Set,self:{registration:{scope},addEventListener:(k,f)=>handlers[k]=f},caches:{open:async()=>({match:async()=>saved})},fetch:async()=>{throw Error('offline')}});
  let result;handlers.fetch({request:{method:'GET',url:scope+'index.html',mode:'navigate'},respondWith:p=>result=p});assert.equal(await result,saved);
 });
+
+test('Fichaje mantiene exclusión durante reconciliación',async()=>{
+ const script=scripts.find(s=>s.includes('async function fichar(tipo)'));
+ const start=script.indexOf('async function fichar(tipo)'),end=script.indexOf('// ═',start);
+ let calls=0,release,started;const ready=new Promise(r=>started=r);
+ const button={disabled:false,textContent:''};
+ const ctx=vm.createContext({fichajeEnCurso:false,sesion:{},yo:{trabajadora_id:1},$:()=>button,rpc:async()=>{calls++;return {ok:true,hora:'09:00'};},aviso:()=>{},cargarFichajes:()=>new Promise(r=>{release=r;started();})});
+ vm.runInContext(script.slice(start,end),ctx);
+ const p=ctx.fichar('entrada');await ready;
+ await ctx.fichar('entrada');assert.equal(calls,1);assert.equal(ctx.fichajeEnCurso,true);
+ release();await p;assert.equal(ctx.fichajeEnCurso,false);
+ await ctx.fichar('invalido');assert.equal(calls,1);
+});
+test('Operaciones de agenda bloquean reenvío incierto',()=>{
+ const script=scripts.find(s=>s.includes("const botonOperacion=$('nGuardar')"));
+ for(const id of ['nGuardar','mGuardar','cSi']){
+  const start=script.indexOf("const botonOperacion=$('"+id+"')"),end=script.indexOf('\n  });',start);
+  assert.ok(start>=0&&end>start,id);
+  const handler=script.slice(start,end);
+  assert.match(handler,/resultadoIncierto=true/);
+  assert.match(handler,/botonOperacion.disabled=resultadoIncierto/);
+ }
+});
