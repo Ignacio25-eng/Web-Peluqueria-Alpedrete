@@ -57,3 +57,22 @@ test('Operaciones de agenda bloquean reenvío incierto',()=>{
   assert.match(handler,/botonOperacion.disabled=resultadoIncierto/);
  }
 });
+
+test('Agenda descarta respuesta de semana anterior',async()=>{
+ const script=scripts.find(s=>s.includes('async function cargar(forzar'));
+ const start=script.indexOf('async function cargar(forzar'),end=script.indexOf('// ═',start);
+ const pending=[];const el={classList:{add(){},remove(){}},textContent:''};
+ const ctx=vm.createContext({vista:{fecha:'2026-12-07'},lunesDe:x=>x,masDias:x=>x,versionCargaAgenda:0,yo:{},sesion:{},semanaCargada:'',datos:null,agendaError:false,$:()=>el,rpc:()=>new Promise(r=>pending.push(r)),detectarCambiosAgenda:()=>{},pintar:()=>{},Date});
+ vm.runInContext(script.slice(start,end),ctx);
+ const old=ctx.cargar(true);ctx.vista.fecha='2026-12-14';const current=ctx.cargar(true);
+ pending[1]({citas:[2]});await current;pending[0]({citas:[1]});await old;
+ assert.equal(ctx.semanaCargada,'2026-12-14');assert.equal(ctx.datos.citas[0],2);
+});
+test('Publicación de escritorio caducada se detecta',()=>{
+ const script=scripts.find(s=>s.includes('function agendaDesactualizada()'));
+ const start=script.indexOf('function agendaDesactualizada()'),end=script.indexOf('function proximaCitaPropia',start);
+ const ctx=vm.createContext({Date,datos:{publicada:new Date(Date.now()-16*60000).toISOString()}});
+ vm.runInContext(script.slice(start,end),ctx);assert.equal(ctx.agendaDesactualizada(),true);
+ ctx.datos.publicada=new Date().toISOString();assert.equal(ctx.agendaDesactualizada(),false);
+ ctx.datos.publicada=null;assert.equal(ctx.agendaDesactualizada(),true);
+});
