@@ -289,7 +289,7 @@ body{font-size:1rem} input,select,textarea{font-size:max(16px,1rem)} .ajuste-fil
 <h3 class="ajustes-label">Consultas</h3><section class="inicio-card"><button class="btn-sec" id="consultarClientas" type="button">Buscar clientas</button><p class="ajuste-ayuda">Consulta los datos de contacto de una clienta registrada.</p><button class="btn-sec" id="consultarServicios" type="button">Catálogo de servicios</button><p class="ajuste-ayuda">Consulta los servicios disponibles y su duración.</p></section><h3 class="ajustes-label">Preferencias de trabajo</h3>
 <section class="inicio-card"><label class="ajuste-fila" for="prefAgenda">Vista de agenda <select id="prefAgenda"><option value="dia">Día</option><option value="semana">Semana</option></select></label><p class="ajuste-ayuda">Elige si prefieres consultar las citas por día o por semana.</p><label class="ajuste-fila" for="prefFiltro">Agenda <select id="prefFiltro"><option value="propia">Mi agenda</option><option value="todas">Todo el equipo</option></select></label><p class="ajuste-ayuda">Muestra tus citas o las de todas las trabajadoras.</p></section>
 <section class="inicio-card"><h2>Sincronización</h2><p>Consulta cuándo se descargó la agenda y actualízala manualmente si lo necesitas. Requiere Internet.</p><p id="estadoConexion" role="status"></p><p id="estadoSync" role="status">Sin actualización en esta sesión.</p><button class="btn" id="syncManual" type="button">Actualizar agenda</button></section>
-<h3 class="ajustes-label">Cuenta y seguridad</h3>
+<h3 class="ajustes-label">Avisos</h3><section class="inicio-card"><label class="ajuste-fila"><span>Cambios de citas</span><input id="avisosCitas" type="checkbox"></label><p class="ajuste-ayuda">Avisa de nuevas citas y cancelaciones detectadas mientras utilizas Equipo.</p><label class="ajuste-fila"><span>Recordatorios de fichaje</span><input id="avisosFichaje" type="checkbox"></label><p class="ajuste-ayuda">Recuerda revisar el fichaje al inicio y final del horario del salón. No son notificaciones en segundo plano.</p></section><h3 class="ajustes-label">Cuenta y seguridad</h3>
 <section class="inicio-card"><h2>Seguridad y privacidad</h2><p>Usa tu cuenta individual. No compartas tu contraseña. Para cambiarla o recuperarla, contacta con Begoña.</p><p class="ajuste-ayuda">Cerrar sesión protege tu cuenta si otra persona utiliza este dispositivo. Tendrás que identificarte de nuevo.</p><label class="ajuste-fila" for="bloqueoEquipo">Cerrar sesión por inactividad <select id="bloqueoEquipo"><option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option></select></label><p class="ajuste-ayuda">Protege los datos si dejas el dispositivo sin utilizar.</p><button class="btn-sec" id="salirPerfil" type="button">Cerrar sesión</button></section>
 <h3 class="ajustes-label">Aplicación</h3>
 <section class="inicio-card"><details><summary>Instalar aplicación</summary><p class="ajuste-ayuda">Añade Equipo a la pantalla de inicio para acceder como a una app.</p><p id="instalarEstado" class="instalar-estado" role="status">Consulta las opciones de instalación de tu navegador.</p><button id="instalarEquipo" class="btn" type="button" hidden>Instalar aplicación</button></details><details><summary>Ayuda y soporte</summary><p class="ajuste-ayuda">Qué hacer si tienes problemas con la aplicación.</p><p>Contacta con Begoña si tienes problemas de acceso, agenda o fichajes.</p></details><details><summary>Información de la aplicación</summary><p class="ajuste-ayuda">Consulta la versión y los requisitos de conexión.</p><p>Equipo · Ajustes v1.1. Necesita Internet para consultar y modificar citas y fichajes.</p></details></section>
@@ -460,6 +460,7 @@ function mostrarLogin(mensaje) {
   $('estadoFichajeTab').hidden = true;
   $('estadoFichajeTab').textContent = '';
   jornadaInicio=null;
+  resumenAvisos=null; recordatoriosVistos.clear(); agendaError=false;
   datos=null; semanaCargada=''; servicios=null; yo=null; cerrarHoja();
   $('contenido').textContent=''; $('vistaFichar').textContent=''; $('proximasInicio').textContent=''; $('nombrePerfil').textContent=''; $('avatarPerfil').textContent='';
   fichajes=[]; versionCargaAgenda++; versionCargaFichajes++;
@@ -530,7 +531,7 @@ function cambiarTab(tab) {
 }
 
 // ── Carga de la semana que se está viendo ──
-let versionCargaAgenda=0;
+let versionCargaAgenda=0, agendaError=false, resumenAvisos=null, recordatoriosVistos=new Set();
 async function cargar(forzar = false) {
   const lunes = lunesDe(vista.fecha);
   if (!forzar && lunes === semanaCargada && datos) { pintar(); return; }
@@ -539,14 +540,17 @@ async function cargar(forzar = false) {
   try {
     const d = await rpc('agenda_equipo', { p_desde: lunes, p_hasta: masDias(lunes, 6) });
     if (version!==versionCargaAgenda||yo!==usuario||!sesion||lunesDe(vista.fecha) !== lunes) return;   // mientras tanto se ha cambiado de semana
-    datos = d; semanaCargada = lunes;
+    detectarCambiosAgenda(d,lunes);
+    datos = d; semanaCargada = lunes; agendaError=false;
     $('estadoSync').textContent = 'Agenda actualizada: '+new Date().toLocaleString('es-ES');
     pintar();
   } catch (err) {
     if(version!==versionCargaAgenda||yo!==usuario)return;
     if (err instanceof SinSesion) { mostrarLogin(textoError(err)); return; }
     if (!datos || semanaCargada !== lunes) { datos = null; pintar(); }
+    agendaError=true;
     $('estadoSync').textContent = 'No se pudo actualizar la agenda.';
+    pintarResumenInicio();
     $('pie').innerHTML = `<span class="aviso">${esc(textoError(err))}</span>`;
   } finally {
     if(version===versionCargaAgenda)$('contenido').classList.remove('cargando');
@@ -626,7 +630,7 @@ function pintarResumenInicio(){
   if(!disponible){aviso.textContent='Agenda de hoy no disponible.';$('totalInicio').textContent='—';$('pendientesInicio').textContent='—';$('proximasInicio').textContent='No hay datos actualizados.';return;}
   const citas=(datos.citas||[]).filter(c=>c.fecha===hoy()&&!anulada(c)&&(!yo?.trabajadora_id||c.trabajadora_id===yo.trabajadora_id)&&c.horas?.length).sort((a,b)=>enMinutos(a.horas[0])-enMinutos(b.horas[0]));
   const proximas=citas.filter(c=>enMinutos(c.horas[0])>=enMinutos(horaDe(new Date())));
-  aviso.textContent=agendaDesactualizada()?'Agenda posiblemente desactualizada. Comprueba los cambios con el salón.':'Resumen de la agenda sincronizada.';
+  aviso.textContent=(agendaError||!navigator.onLine||agendaDesactualizada())?'Agenda posiblemente desactualizada. Comprueba los cambios con el salón.':'Resumen de la agenda sincronizada.';
   $('totalInicio').textContent=citas.length;
   $('pendientesInicio').textContent=proximas.length;
   $('proximasInicio').innerHTML=proximas.slice(0,3).map(c=>'<div class="proxima-inicio"><time>'+esc(hm(c.horas[0]))+'</time><div><strong>'+esc([c.cliente_nombre,c.cliente_apellido].filter(Boolean).join(' ')||'Sin nombre')+'</strong><small>'+esc(c.servicios||'Servicio sin especificar')+'</small></div></div>').join('')||'<p>No hay más citas previstas para hoy.</p>';
@@ -1082,6 +1086,7 @@ function pintarEstadoFichaje(registros, dia = hoy()) {
   estado.textContent = ultimo
     ? (ultimo.tipo === 'entrada' ? 'Entrada' : 'Salida') + ' a las ' + horaDe(new Date(ultimo.momento))
     : 'Sin fichar hoy';
+  recordarFichaje(j,dia);
 }
 
 function cargarEstadoFichaje() {
@@ -1222,6 +1227,26 @@ function comprobarInactividad(){if(yo&&sesion&&Date.now()-ultimaActividad>=minut
 for(const evento of ['pointerdown','keydown','touchstart'])document.addEventListener(evento,()=>{if(!comprobarInactividad())ultimaActividad=Date.now();},{passive:true,capture:true});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)comprobarInactividad();});
 setInterval(comprobarInactividad,15000);
+for(const [id,clave] of [['avisosCitas','equipo_avisos_citas'],['avisosFichaje','equipo_avisos_fichaje']]){
+ const control=$(id);control.checked=leer(clave)!==false;control.addEventListener('change',()=>escribir(clave,control.checked));
+}
+function detectarCambiosAgenda(d,lunes){
+ if(!yo||!sesion||!Array.isArray(d?.citas))return;
+ const mapa=new Map();
+ for(const c of d.citas){if(c.fecha<hoy()||(yo.trabajadora_id&&c.trabajadora_id!==yo.trabajadora_id))continue;const id=c.cita_id??c.id;if(id==null)continue;mapa.set(String(id),c.estado);}
+ const anterior=resumenAvisos;resumenAvisos={lunes,usuario:yo,mapa};
+ if(!anterior||anterior.lunes!==lunes||anterior.usuario!==yo||!$('avisosCitas').checked)return;
+ let nuevas=0,canceladas=0;
+ for(const [id,estado] of mapa){if(!anterior.mapa.has(id)&&['pendiente','confirmada'].includes(estado))nuevas++;if(estado==='cancelada'&&anterior.mapa.has(id)&&anterior.mapa.get(id)!=='cancelada')canceladas++;}
+ if(nuevas||canceladas)aviso([nuevas? 'Nuevas citas: '+nuevas:'',canceladas?'Citas canceladas: '+canceladas:''].filter(Boolean).join(' · '));
+}
+function recordarFichaje(j,dia){
+ if(!$('avisosFichaje').checked||!yo?.trabajadora_id||dia!==hoy()||semanaCargada!==lunesDe(dia)||agendaError||agendaDesactualizada()||!navigator.onLine)return;
+ const h=horarioDe(dia);if(!h||h.cerrado||diaDe(yo.trabajadora_id,dia)?.tipo!=='trabaja')return;
+ const ahora=enMinutos(horaDe(new Date())),inicio=enMinutos(h.apertura),fin=enMinutos(h.cierre);
+ const tipo=!j?.validos?.length&&ahora>=inicio&&ahora<fin?'entrada':j?.abierta&&ahora>=fin?'salida':null;
+ if(!tipo)return;const clave=dia+':'+tipo;if(recordatoriosVistos.has(clave))return;recordatoriosVistos.add(clave);aviso('Recuerda revisar tu fichaje de '+tipo+'.');
+}
 function pintarConexion(){ $('estadoConexion').textContent=navigator.onLine?'Red disponible (no garantiza conexión con el servidor).':'Sin conexión a Internet. Los cambios requieren conexión.'; }
 window.addEventListener('online',pintarConexion);window.addEventListener('offline',pintarConexion);pintarConexion();
 $('consultarClientas').addEventListener('click',()=>{
