@@ -62,7 +62,7 @@ test('Agenda descarta respuesta de semana anterior',async()=>{
  const script=scripts.find(s=>s.includes('async function cargar(forzar'));
  const start=script.indexOf('async function cargar(forzar'),end=script.indexOf('// ═',start);
  const pending=[];const el={classList:{add(){},remove(){}},textContent:''};
- const ctx=vm.createContext({vista:{fecha:'2026-12-07'},lunesDe:x=>x,masDias:x=>x,versionCargaAgenda:0,yo:{},sesion:{},semanaCargada:'',datos:null,agendaError:false,$:()=>el,rpc:()=>new Promise(r=>pending.push(r)),detectarCambiosAgenda:()=>{},pintar:()=>{},Date});
+ const ctx=vm.createContext({vista:{fecha:'2026-12-07'},lunesDe:x=>x,masDias:x=>x,versionCargaAgenda:0,yo:{},sesion:{},semanaCargada:'',datos:null,agendaError:false,$:()=>el,rpc:()=>new Promise(r=>pending.push(r)),detectarCambiosAgenda:()=>{},pintarResultadosEquipo:()=>{},pintar:()=>{},Date});
  vm.runInContext(script.slice(start,end),ctx);
  const old=ctx.cargar(true);ctx.vista.fecha='2026-12-14';const current=ctx.cargar(true);
  pending[1]({citas:[2]});await current;pending[0]({citas:[1]});await old;
@@ -75,4 +75,14 @@ test('Publicación de escritorio caducada se detecta',()=>{
  vm.runInContext(script.slice(start,end),ctx);assert.equal(ctx.agendaDesactualizada(),true);
  ctx.datos.publicada=new Date().toISOString();assert.equal(ctx.agendaDesactualizada(),false);
  ctx.datos.publicada=null;assert.equal(ctx.agendaDesactualizada(),true);
+});
+
+test('Resultados de sincronización distinguen los tres estados y escapan datos',()=>{
+ const script=scripts.find(s=>s.includes('function pintarResultadosEquipo('));
+ const start=script.indexOf('function pintarResultadosEquipo('),end=script.indexOf('function detectarCambiosAgenda',start);
+ const el={textContent:'',innerHTML:''};const ctx=vm.createContext({$:()=>el,esc:x=>String(x).replace(/</g,'&lt;').replace(/>/g,'&gt;')});
+ vm.runInContext(script.slice(start,end),ctx);
+ ctx.pintarResultadosEquipo([{tipo:'crear',fecha:'2026-12-10',aplicado:false},{tipo:'mover',aplicado:true,rechazado:false},{tipo:'cancelar',fecha:'<script>',aplicado:true,rechazado:true}]);
+ assert.match(el.innerHTML,/Pendiente de sincronización/);assert.match(el.innerHTML,/Sincronizada/);assert.match(el.innerHTML,/Cambio rechazado/);assert.ok(!el.innerHTML.includes('<script>'));
+ ctx.pintarResultadosEquipo(undefined);assert.match(el.textContent,/no disponible/);
 });
