@@ -286,16 +286,16 @@ body{font-size:1rem} input,select,textarea{font-size:max(16px,1rem)} .ajuste-fil
 <section class="inicio-card"><h2>Apariencia</h2><p>Personaliza los colores de la aplicación. Tu elección se conserva en este dispositivo.</p><fieldset class="temas-grid"><legend class="rotulo">Tema del dispositivo</legend>
 <label class="tema-tarjeta"><input type="radio" name="tema" value="predeterminado"><span class="mini-tema mini-predeterminado" aria-hidden="true"><i></i><b></b><b></b></span><span>Original</span></label><label class="tema-tarjeta"><input type="radio" name="tema" value="claro"><span class="mini-tema mini-claro" aria-hidden="true"><i></i><b></b><b></b></span><span>Claro</span></label><label class="tema-tarjeta"><input type="radio" name="tema" value="oscuro"><span class="mini-tema mini-oscuro" aria-hidden="true"><i></i><b></b><b></b></span><span>Oscuro</span></label>
 </fieldset><label class="ajuste-fila" for="tamTexto">Tamaño del texto <select id="tamTexto"><option value="normal">Normal</option><option value="grande">Grande</option><option value="pequeno">Pequeño</option></select></label><p class="ajuste-ayuda">Adapta el tamaño de las letras para leer con mayor comodidad.</p></section>
-<h3 class="ajustes-label">Preferencias de trabajo</h3>
+<h3 class="ajustes-label">Consultas</h3><section class="inicio-card"><button class="btn-sec" id="consultarClientas" type="button">Buscar clientas</button><p class="ajuste-ayuda">Consulta los datos de contacto de una clienta registrada.</p><button class="btn-sec" id="consultarServicios" type="button">Catálogo de servicios</button><p class="ajuste-ayuda">Consulta los servicios disponibles y su duración.</p></section><h3 class="ajustes-label">Preferencias de trabajo</h3>
 <section class="inicio-card"><label class="ajuste-fila" for="prefAgenda">Vista de agenda <select id="prefAgenda"><option value="dia">Día</option><option value="semana">Semana</option></select></label><p class="ajuste-ayuda">Elige si prefieres consultar las citas por día o por semana.</p><label class="ajuste-fila" for="prefFiltro">Agenda <select id="prefFiltro"><option value="propia">Mi agenda</option><option value="todas">Todo el equipo</option></select></label><p class="ajuste-ayuda">Muestra tus citas o las de todas las trabajadoras.</p></section>
-<section class="inicio-card"><h2>Sincronización</h2><p>Consulta cuándo se descargó la agenda y actualízala manualmente si lo necesitas. Requiere Internet.</p><p id="estadoSync" role="status">Sin actualización en esta sesión.</p><button class="btn" id="syncManual" type="button">Actualizar agenda</button></section>
+<section class="inicio-card"><h2>Sincronización</h2><p>Consulta cuándo se descargó la agenda y actualízala manualmente si lo necesitas. Requiere Internet.</p><p id="estadoConexion" role="status"></p><p id="estadoSync" role="status">Sin actualización en esta sesión.</p><button class="btn" id="syncManual" type="button">Actualizar agenda</button></section>
 <h3 class="ajustes-label">Cuenta y seguridad</h3>
 <section class="inicio-card"><h2>Seguridad y privacidad</h2><p>Usa tu cuenta individual. No compartas tu contraseña. Para cambiarla o recuperarla, contacta con Begoña.</p><p class="ajuste-ayuda">Cerrar sesión protege tu cuenta si otra persona utiliza este dispositivo. Tendrás que identificarte de nuevo.</p><button class="btn-sec" id="salirPerfil" type="button">Cerrar sesión</button></section>
 <h3 class="ajustes-label">Aplicación</h3>
 <section class="inicio-card"><details><summary>Instalar aplicación</summary><p class="ajuste-ayuda">Añade Equipo a la pantalla de inicio para acceder como a una app.</p><p id="instalarEstado" class="instalar-estado" role="status">Consulta las opciones de instalación de tu navegador.</p><button id="instalarEquipo" class="btn" type="button" hidden>Instalar aplicación</button></details><details><summary>Ayuda y soporte</summary><p class="ajuste-ayuda">Qué hacer si tienes problemas con la aplicación.</p><p>Contacta con Begoña si tienes problemas de acceso, agenda o fichajes.</p></details><details><summary>Información de la aplicación</summary><p class="ajuste-ayuda">Consulta la versión y los requisitos de conexión.</p><p>Equipo · Ajustes v1.1. Necesita Internet para consultar y modificar citas y fichajes.</p></details></section>
 </main>
   <main id="vistaAgenda">
-    <div class="pie" id="pie"></div>
+    <div class="pie" id="pie"></div><section class="inicio-card"><label for="buscarCita">Buscar en la agenda visible</label><input id="buscarCita" type="search" placeholder="Clienta, teléfono o servicio" autocomplete="off"><p id="buscarCitaEstado" class="ajuste-ayuda" role="status"></p></section>
     <div id="contenido" aria-live="polite"></div>
   </main>
   <button class="fab" id="btnNueva" type="button">+ Nueva cita</button>
@@ -454,6 +454,7 @@ function mostrarLogin(mensaje) {
   $('estadoFichajeTab').hidden = true;
   $('estadoFichajeTab').textContent = '';
   jornadaInicio=null;
+  $('buscarCita').value='';
   $('pantallaApp').hidden = true;
   $('pantallaLogin').hidden = false;
   $('errorLogin').hidden = !mensaje;
@@ -587,9 +588,11 @@ const ICONO_TEL = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="
 const anulada = c => c.estado === 'cancelada' || c.estado === 'no_presentada';
 const editable = c => c.cita_id != null && (c.estado === 'pendiente' || c.estado === 'confirmada') && c.fecha >= hoy();
 
+function normalizarConsulta(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();}
 function citasDe(fecha) {
+  const q=normalizarConsulta($('buscarCita').value);
   return (datos?.citas || [])
-    .filter(c => c.fecha === fecha && (vista.filtro === 'todas' || c.trabajadora_id === vista.filtro))
+    .filter(c => c.fecha === fecha && (vista.filtro === 'todas' || c.trabajadora_id === vista.filtro) && (!q||normalizarConsulta([c.cliente_nombre,c.cliente_apellido,c.cliente_telefono,c.servicios].join(' ')).includes(q)))
     .sort((a, b) => enMinutos(a.horas[0]) - enMinutos(b.horas[0]) || (persona(a.trabajadora_id)?.nombre || '').localeCompare(persona(b.trabajadora_id)?.nombre || ''));
 }
 
@@ -617,6 +620,7 @@ function pintarResumenInicio(){
 }
 function pintar() {
   pintarResumenInicio();
+  $('buscarCitaEstado').textContent=$('buscarCita').value.trim()?'Filtro activo: solo citas coincidentes del día o semana seleccionados.':'';
   document.querySelectorAll('[data-vista]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vista === vista.modo)));
   if (vista.modo === 'dia') {
     const rel = vista.fecha === hoy() ? 'Hoy' : vista.fecha === masDias(hoy(), 1) ? 'Mañana' : vista.fecha === masDias(hoy(), -1) ? 'Ayer' : '';
@@ -1181,6 +1185,19 @@ $('salirPerfil').addEventListener('click',()=>{if(confirm('¿Cerrar sesión?')) 
 function tamTexto(v){const sizes={normal:'17px',grande:'23px',pequeno:'14px'};if(!Object.hasOwn(sizes,v))v='normal';document.documentElement.style.fontSize=sizes[v];$('tamTexto').value=v;escribir('equipo_texto',v);}
 tamTexto(leer('equipo_texto')||'normal');
 $('tamTexto').addEventListener('change',e=>tamTexto(e.target.value));
+$('buscarCita').addEventListener('input',pintar);
+function pintarConexion(){ $('estadoConexion').textContent=navigator.onLine?'Red disponible (no garantiza conexión con el servidor).':'Sin conexión a Internet. Los cambios requieren conexión.'; }
+window.addEventListener('online',pintarConexion);window.addEventListener('offline',pintarConexion);pintarConexion();
+$('consultarClientas').addEventListener('click',()=>{
+ abrirHoja('Buscar clientas','<div class="campo"><label for="consultaClienta">Nombre o teléfono</label><input id="consultaClienta" type="search" autocomplete="off" maxlength="80"></div><div id="consultaResultados" role="status">Escribe al menos dos caracteres.</div>');
+ const campo=$('consultaClienta'), salida=$('consultaResultados'), usuario=yo;let timer,version=0;
+ campo.addEventListener('input',()=>{clearTimeout(timer);const v=++version,q=campo.value.trim();salida.textContent=q.length<2?'Escribe al menos dos caracteres.':'Buscando…';if(q.length<2)return;timer=setTimeout(async()=>{if(!campo.isConnected||yo!==usuario||!sesion)return;try{const lista=await rpc('buscar_clientas',{p_q:q});if(!campo.isConnected||yo!==usuario||v!==version)return;salida.innerHTML=lista.map(c=>'<div class="inicio-card"><strong>'+esc([c.nombre,c.apellido].filter(Boolean).join(' '))+'</strong><p>'+esc(c.telefono||'Sin teléfono')+'</p></div>').join('')||'Sin resultados.';}catch(e){if(campo.isConnected&&v===version)salida.textContent='No se pudo consultar. Inténtalo de nuevo.';}},350);});
+});
+$('consultarServicios').addEventListener('click',async()=>{
+ abrirHoja('Catálogo de servicios','<div class="campo"><label for="consultaServicio">Buscar servicio</label><input id="consultaServicio" type="search"></div><div id="catalogoResultados" role="status">Cargando…</div>');
+ const campo=$('consultaServicio'),salida=$('catalogoResultados'),usuario=yo;
+ try{const lista=await cargarServicios();if(!campo.isConnected||yo!==usuario)return;const pintarLista=()=>{const q=normalizarConsulta(campo.value);salida.innerHTML=lista.filter(s=>normalizarConsulta(s.nombre).includes(q)).map(s=>'<div class="inicio-card"><strong>'+esc(s.nombre)+'</strong><p>'+esc(s.duracion)+' min'+(s.precio!=null?' · '+esc(s.precio)+' €':'')+'</p></div>').join('')||'Sin resultados.';};campo.addEventListener('input',pintarLista);pintarLista();}catch(e){if(campo.isConnected)salida.textContent='No se pudo cargar el catálogo.';}
+});
 let instalacionPendiente=null;
 const modoInstalado=window.matchMedia('(display-mode: standalone)');
 function pintarInstalacion(){
