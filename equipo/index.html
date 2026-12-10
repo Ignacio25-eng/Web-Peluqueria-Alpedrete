@@ -1194,7 +1194,7 @@ function pintarFichar(cargando = false) {
 }
 
 async function fichar(tipo) {
-  if(fichajeEnCurso||!sesion||!yo?.trabajadora_id)return;
+  if(fichajeEnCurso||!sesion||!yo?.trabajadora_id||!['entrada','salida'].includes(tipo))return;
   const b=$('btnFichar'),usuario=yo;if(!b)return;
   fichajeEnCurso=true;b.disabled=true;b.textContent='Fichando…';
   let mensaje='';
@@ -1205,8 +1205,8 @@ async function fichar(tipo) {
     else aviso((tipo==='entrada'?'Entrada':'Salida')+' fichada a las '+r.hora+'.');
   }catch(err){mensaje='No se pudo confirmar el fichaje. Comprueba los registros antes de repetirlo.';}
   finally{
-    fichajeEnCurso=false;
-    if(yo===usuario&&sesion){await cargarFichajes();if(mensaje){const e=$('errorFichar');if(e){e.textContent=mensaje;e.hidden=false;}else aviso(mensaje);}}
+    try{if(yo===usuario&&sesion){await cargarFichajes();if(mensaje){const e=$('errorFichar');if(e){e.textContent=mensaje;e.hidden=false;}else aviso(mensaje);}}}
+    finally{fichajeEnCurso=false;}
   }
 }
 
