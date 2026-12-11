@@ -1,6 +1,10 @@
 -- ════════════════════════════════════════════════════════════════════
 --  PROPUESTA (pendiente de decisión de la propietaria) · Acceso a teléfonos y fichas de clientas
 --
+--  APARCADA: no aplicar. Su agenda_equipo es anterior a la revisión que envuelve la versión de producción
+--  (agenda_equipo_previa); antes de usarla habría que rehacerla sobre esa versión para no perder
+--  «resultados propios» ni el search_path reforzado.
+--
 --  NO forma parte del contrato de sincronización 2 ni de su despliegue. Requiere aplicar antes
 --  2026-12-11-equipo-contrato-sincronizacion.sql (redefine agenda_equipo sobre esa versión).
 --  Probada en PostgreSQL local: _supabase/pruebas/propuesta-clientas.test.mjs.

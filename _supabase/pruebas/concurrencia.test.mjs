@@ -4,7 +4,7 @@
 //   $env:EMBEDDED_PG_MODULE = 'C:\ruta\node_modules\embedded-postgres\dist\index.js'
 //   $env:PG_MODULE          = 'C:\ruta\node_modules\pg\lib\index.js'
 //   $env:ESQUEMA_SQL        = 'C:\ruta\app-del-salon\supabase\esquema.sql'
-//   $env:COORDINACION_SQL   = 'C:\ruta\coordinacion-agendas.sql'   # opcional
+//   $env:COORDINACION_SQL   = 'C:\ruta\coordinacion-agendas.sql'   # OBLIGATORIA (requisito de la migración)
 //   node --test _supabase/pruebas/concurrencia.test.mjs
 // Sin esas variables las pruebas se OMITEN (no se dan por superadas).
 import { test, before, after } from 'node:test';
@@ -20,7 +20,7 @@ const aqui = path.dirname(fileURLToPath(import.meta.url));
 const MIGRACION = fs.readFileSync(path.join(aqui, '..', '2026-12-11-equipo-contrato-sincronizacion.sql'), 'utf8');
 const REVERTIR = fs.readFileSync(path.join(aqui, '..', '2026-12-11-equipo-contrato-sincronizacion-revertir.sql'), 'utf8');
 const { EMBEDDED_PG_MODULE, PG_MODULE, ESQUEMA_SQL, COORDINACION_SQL } = process.env;
-const omitir = !EMBEDDED_PG_MODULE || !PG_MODULE || !ESQUEMA_SQL ? 'Faltan EMBEDDED_PG_MODULE, PG_MODULE o ESQUEMA_SQL: pruebas de concurrencia omitidas' : false;
+const omitir = !EMBEDDED_PG_MODULE || !PG_MODULE || !ESQUEMA_SQL || !COORDINACION_SQL ? 'Faltan EMBEDDED_PG_MODULE, PG_MODULE, ESQUEMA_SQL o COORDINACION_SQL: pruebas de concurrencia omitidas' : false;
 
 const SALON = '00000000-0000-4000-8000-000000000001';
 const ANA   = '00000000-0000-4000-8000-000000000002';
@@ -57,7 +57,7 @@ async function conectar(base, uid) {
 }
 
 let n = 0;
-async function baseNueva({ coordinacion, migrar = true }) {
+async function baseNueva({ coordinacion = true, migrar = true } = {}) {
   const nombre = 'equipo_' + (++n) + '_' + process.pid;
   const admin = await conectar('postgres');
   await admin.query(`create database ${nombre} encoding 'UTF8' template template0 lc_collate 'C' lc_ctype 'C'`);   // como Supabase
@@ -96,15 +96,19 @@ const cambios = async ctx => (await ctx.db.query('select * from public.cambios o
 const conLimite = (p, ms, txt) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('Tiempo agotado: ' + txt)), ms))]);
 const sigueEsperando = async (p, ms = 400) => (await Promise.race([p.then(() => 'terminada', () => 'terminada'), new Promise(r => setTimeout(() => r('esperando'), ms))])) === 'esperando';
 
-for (const coordinacion of [false, true]) {
-  const nombre = coordinacion ? ' (con coordinacion-agendas.sql)' : ' (esquema base)';
-  const skip = omitir || (coordinacion && !COORDINACION_SQL ? 'Falta COORDINACION_SQL' : false);
+test('Sin coordinacion-agendas.sql la migración se detiene y no deja nada a medias (PostgreSQL real)', { skip: omitir }, async () => {
+  const ctx = await baseNueva({ coordinacion: false, migrar: false });
+  await assert.rejects(ctx.db.query(MIGRACION), e => /dependencias obligatorias/.test(e.message) && /781342|motivo_ocupado/.test(e.detail));
+  await ctx.db.query('rollback');
+  const r = (await ctx.db.query(`select (select count(*) from information_schema.columns where table_name = 'cambios' and column_name = 'solicitud')::int as col,
+    to_regprocedure('public.equipo_operaciones(integer)') is null as sin_historial`)).rows[0];
+  assert.deepEqual(r, { col: 0, sin_historial: true });
+});
 
-  test('La migración avisa si falta coordinacion-agendas.sql' + nombre, { skip }, async () => {
-    const ctx = await baseNueva({ coordinacion });
-    const avisos = ctx.avisos.filter(a => /coordinacion-agendas/.test(a));
-    assert.equal(avisos.length, coordinacion ? 0 : 2, avisos.join(' | '));
-  });
+{
+  const coordinacion = true;
+  const nombre = ' (con coordinacion-agendas.sql)';
+  const skip = omitir;
 
   test('10 conexiones envían a la vez la MISMA solicitud: una sola cita' + nombre, { skip }, async () => {
     const ctx = await baseNueva({ coordinacion });
@@ -118,7 +122,7 @@ for (const coordinacion of [false, true]) {
 
   // Defectos PREVIOS del esquema base que corrige coordinacion-agendas.sql (requisito del despliegue):
   // motivo_ocupado ignora las altas del móvil aún no recogidas y publicar_agenda no tiene bloqueo.
-  const previo = coordinacion ? false : 'Defecto previo del esquema base, corregido por coordinacion-agendas.sql';
+  const previo = false;
 
   test('6 conexiones, solicitudes distintas, mismo hueco: solo una cita' + nombre, { skip, todo: previo }, async () => {
     const ctx = await baseNueva({ coordinacion });

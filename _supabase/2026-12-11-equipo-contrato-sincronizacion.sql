@@ -2,41 +2,83 @@
 --  Equipo (móvil) · Contrato de sincronización 2 e idempotencia de operaciones
 --
 --  PREPARADA, NO APLICADA. No ejecutar en producción sin validarla antes en un proyecto de pruebas
---  (ver _supabase/CONTRATO-SINCRONIZACION.md). Se puede volver a ejecutar: todo es «if not exists» /
---  «create or replace».
+--  (ver _supabase/DESPLIEGUE-Y-RECUPERACION.md). Se puede volver a ejecutar.
 --
---  Requisitos: esquema.sql de la app del salón ya aplicado. Es compatible con y sin
---  coordinacion-agendas.sql (rama fix/agenda-concurrencia-escritorio): si se aplica esa migración,
---  hazlo ANTES que esta. Esta migración NO redefine equipo_crear/equipo_mover/equipo_cancelar ni
---  publicar_agenda: añade sobrecargas que delegan en ellas, de modo que sus validaciones y bloqueos
---  (incluido el bloqueo global 781342,1 de la coordinación) se conservan tal cual.
+--  ORDEN OBLIGATORIO (el mismo que documenta el escritorio):
+--    1. esquema.sql (ya aplicado en producción, con sus migraciones posteriores)
+--    2. coordinacion-agendas.sql (escritorio)                ← REQUISITO: sin ella esta migración se detiene
+--    3. ESTE ARCHIVO
+--    4. vinculo-trabajadoras.sql (escritorio)
+--    5. permisos.sql (escritorio; ya conoce las firmas de este archivo)
+--
+--  Todo va en UNA transacción. Si falta una dependencia se detiene con un error y no cambia nada.
+--
+--  Qué NO toca: equipo_crear/equipo_mover/equipo_cancelar originales, publicar_agenda, motivo_ocupado,
+--  mi_trabajadora, las reservas públicas ni las políticas RLS. Las sobrecargas con p_solicitud delegan
+--  en las funciones coordinadas, así que sus validaciones y bloqueos (global 781342,1 y día) se conservan.
+--  agenda_equipo NO se reescribe: la versión vigente (con sus mejoras de producción: resultados propios,
+--  search_path reforzado…) se guarda intacta como agenda_equipo_previa y la nueva solo le añade
+--  «contrato» y «resultados». La definición original y sus permisos quedan en equipo_contrato2_respaldo
+--  para que la reversión la restaure exactamente.
 --
 --  Qué añade:
---   1. Estados explícitos de cada cambio del móvil: pendiente, sincronizada, conflicto (guardada con
---      conflicto), rechazada e indeterminada. Un resultado no vacío ya NO significa «rechazada».
---   2. Clave de idempotencia (solicitud) para crear, mover y cancelar desde el móvil: repetir la misma
---      petición (respuesta perdida, doble pulsación, reintento) devuelve el resultado original.
---   3. Historial de operaciones (equipo_operaciones): cada trabajadora ve solo las suyas; el usuario
---      del salón ve todas las del móvil.
---   4. agenda_equipo devuelve además «contrato» (2) y «resultados» (historial reciente).
+--   1. Estados oficiales: pendiente, sincronizada, conflicto, rechazada, indeterminada.
+--   2. Clave de idempotencia (solicitud) para crear, mover y cancelar. Misma solicitud y mismos datos →
+--      resultado original; misma solicitud con OTROS datos → error (nunca un éxito engañoso).
+--   3. Historial de operaciones (equipo_operaciones): cada trabajadora solo las suyas (por mi_trabajadora,
+--      que tras vinculo-trabajadoras.sql es el identificador de Auth, no el email).
 -- ════════════════════════════════════════════════════════════════════
 begin;
 
--- ── 0. Requisito: coordinacion-agendas.sql (o equivalente) ──
--- Sin esa corrección, motivo_ocupado no ve las altas del móvil aún no recogidas por el escritorio y dos
--- trabajadoras pueden dar la misma hora (comprobado en PostgreSQL local, también sin concurrencia).
--- Solo avisa: no bloquea por si producción tiene una corrección equivalente escrita de otra forma.
+-- ── 0. Dependencias obligatorias: si falta algo, error y nada cambia ──
 do $$
+declare
+  falta text[] := '{}';
+  f     text;
+  col   text[];
 begin
-  if position('p_ignorar_cita is null' in pg_get_functiondef('public.motivo_ocupado(integer, date, time[], integer)'::regprocedure)) = 0 then
-    raise warning 'motivo_ocupado sin la corrección de coordinacion-agendas.sql: las altas simultáneas del móvil pueden solaparse. Aplica esa migración antes que esta.';
+  foreach f in array array[
+    'public.equipo_autor()', 'public.es_salon()', 'public.agenda_vigente(date, date)',
+    'public.agenda_equipo(date, date)', 'public.publicar_agenda(jsonb)',
+    'public.motivo_ocupado(integer, date, time[], integer)',
+    'public.equipo_crear(integer, date, time, integer[], integer, text, text, text, text)',
+    'public.equipo_mover(integer, integer, date, time)', 'public.equipo_cancelar(integer, text)'] loop
+    if to_regprocedure(f) is null then falta := falta || ('función ' || f); end if;
+  end loop;
+  foreach col slice 1 in array array[
+    ['cambios', 'id'], ['cambios', 'creado'], ['cambios', 'autor_id'], ['cambios', 'autor_nombre'], ['cambios', 'tipo'],
+    ['cambios', 'cita_id'], ['cambios', 'trabajadora_id'], ['cambios', 'fecha'], ['cambios', 'horas'],
+    ['cambios', 'servicio_ids'], ['cambios', 'cliente_nombre'], ['cambios', 'cliente_telefono'], ['cambios', 'aplicado'],
+    ['cambios', 'aplicado_en'], ['cambios', 'resultado'], ['agenda', 'id'], ['agenda', 'web_id'], ['agenda', 'estado'],
+    ['agenda', 'trabajadora_id'], ['agenda', 'fecha'], ['agenda', 'horas']] loop
+    if not exists (select 1 from information_schema.columns
+                   where table_schema = 'public' and table_name = col[1] and column_name = col[2]) then
+      falta := falta || ('columna ' || col[1] || '.' || col[2]);
+    end if;
+  end loop;
+  -- coordinacion-agendas.sql: bloqueo global en las escrituras y altas pendientes del móvil en motivo_ocupado
+  if cardinality(falta) = 0 then
+    foreach f in array array[
+      'public.equipo_crear(integer, date, time, integer[], integer, text, text, text, text)',
+      'public.equipo_mover(integer, integer, date, time)', 'public.equipo_cancelar(integer, text)',
+      'public.publicar_agenda(jsonb)'] loop
+      if position('781342' in pg_get_functiondef(f::regprocedure)) = 0 then
+        falta := falta || (f || ' sin el bloqueo global de coordinacion-agendas.sql');
+      end if;
+    end loop;
+    if position('p_ignorar_cita is null' in
+                pg_get_functiondef('public.motivo_ocupado(integer, date, time[], integer)'::regprocedure)) = 0 then
+      falta := falta || 'motivo_ocupado sin la corrección de altas pendientes de coordinacion-agendas.sql'::text;
+    end if;
   end if;
-  if position('781342' in pg_get_functiondef('public.publicar_agenda(jsonb)'::regprocedure)) = 0 then
-    raise warning 'publicar_agenda sin bloqueo global (coordinacion-agendas.sql): dos escritorios publicando a la vez pueden chocar.';
+  if cardinality(falta) > 0 then
+    raise exception 'Contrato 2 de Equipo: faltan dependencias obligatorias. No se ha aplicado nada.'
+      using errcode = '55000', detail = array_to_string(falta, '; '),
+            hint = 'Aplica antes coordinacion-agendas.sql del escritorio (ver DESPLIEGUE-Y-RECUPERACION.md).';
   end if;
 end $$;
 
--- ── 1. Columnas nuevas de cambios ──
+-- ── 1. Columnas nuevas de cambios (no se borran nunca, ni al revertir) ──
 alter table public.cambios add column if not exists solicitud    uuid;
 alter table public.cambios add column if not exists estado_sync  text;
 alter table public.cambios add column if not exists mensaje_sync text not null default '';
@@ -48,10 +90,8 @@ create index if not exists cambios_autor_creado on public.cambios (autor_id, cre
 create index if not exists cambios_creado on public.cambios (creado desc);
 
 -- ── 2. ¿Sigue el cambio reflejado en la agenda publicada por la app? ──
--- Prueba objetiva de que la app CONSERVÓ el cambio (aunque lo marcase con un aviso). Se evalúa en la
--- misma transacción de publicar_agenda, que inserta la agenda nueva antes de marcar los aplicados.
 create or replace function public.cambio_conservado(c public.cambios) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = '' as $$
   select case c.tipo
     when 'crear'     then exists (select 1 from public.agenda a where a.web_id = c.id::text)
     when 'mover'     then exists (select 1 from public.agenda a where a.id = c.cita_id and a.trabajadora_id = c.trabajadora_id
@@ -62,15 +102,13 @@ language sql stable security definer set search_path = public as $$
   end;
 $$;
 
--- ── 3. Interpretación del resultado que escribe la app del salón ──
---   ''                                              → sincronizada
---   '{"v":2,"estado":"sincronizada|conflicto|rechazada","mensaje":"…"}' → ese estado (contrato 2)
---   cualquier otro texto (apps antiguas)            → conflicto si el cambio sigue en la agenda,
---                                                     indeterminada si no hay pruebas
---   «rechazada» con el cambio conservado en la agenda → conflicto (nunca se muestra como rechazada
---                                                     una cita que realmente se ha conservado)
+-- ── 3. Interpretación de aplicados[].resultado (formato acordado con el escritorio) ──
+--   ''                                                        → sincronizada
+--   '{"v":2,"estado":"sincronizada|conflicto|rechazada","mensaje":"…"}' → ese estado
+--   cualquier otro texto (escritorios antiguos)               → conflicto si sigue en la agenda; si no, indeterminada
+--   «rechazada» con el cambio conservado en la agenda          → conflicto (nunca «rechazada» si se conservó)
 create or replace function public.interpretar_resultado(c public.cambios, out estado text, out mensaje text)
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = '' as $$
 declare
   j jsonb;
 begin
@@ -93,14 +131,13 @@ begin
   end if;
 end $$;
 
--- ── 4. Disparador: calcula el estado al marcar un cambio como aplicado y guarda la solicitud ──
+-- ── 4. Disparador: estado al marcar un cambio como aplicado; guarda la solicitud ──
 create or replace function public.cambios_estado_sync() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = '' as $$
 declare
   v_solicitud text;
 begin
   if tg_op = 'INSERT' then
-    -- Solo la ponen las sobrecargas idempotentes de esta migración (set_config local a la transacción)
     v_solicitud := nullif(current_setting('equipo.solicitud', true), '');
     if new.solicitud is null and v_solicitud is not null then new.solicitud := v_solicitud::uuid; end if;
   end if;
@@ -117,19 +154,17 @@ drop trigger if exists cambios_estado_sync on public.cambios;
 create trigger cambios_estado_sync before insert or update on public.cambios
   for each row execute function public.cambios_estado_sync();
 
--- Cambios ya aplicados antes de esta migración (no dispara el recálculo: no cambian aplicado ni resultado)
 update public.cambios c
    set (estado_sync, mensaje_sync) = (select r.estado, r.mensaje from public.interpretar_resultado(c) r)
  where c.aplicado and c.estado_sync is null;
 
 -- ── 5. Operaciones idempotentes del móvil ──
--- Misma solicitud del mismo autor y del mismo tipo → resultado original («repetida»), sin otro cambio.
--- Una solicitud ajena o de otro tipo → error genérico (no revela nada de la operación de otra persona).
--- Orden de bloqueos: solicitud → (global 781342,1 → día) dentro de la función original. Nadie toma el
--- bloqueo de solicitud después del global, así que no hay interbloqueos.
+-- Misma solicitud, mismo autor, mismo tipo y mismos datos → resultado original («repetida»).
+-- Solicitud ajena, de otro tipo o con otros datos → error genérico (no revela nada ni finge un éxito).
+-- Orden de bloqueos: solicitud → (global 781342,1 → día) dentro de la función coordinada. Sin interbloqueos.
 create or replace function public.equipo_solicitud_previa(p_solicitud uuid, p_tipo text, p_cita_id integer,
                                                           out previa public.cambios, out valida boolean)
-language plpgsql volatile security definer set search_path = public as $$
+language plpgsql volatile security definer set search_path = '' as $$
 declare
   v_autor record;
 begin
@@ -149,14 +184,20 @@ create or replace function public.equipo_crear(
   p_trabajadora_id integer, p_fecha date, p_hora time, p_servicio_ids integer[],
   p_cliente_id integer, p_nombre text, p_apellido text, p_telefono text, p_notas text, p_solicitud uuid)
 returns jsonb
-language plpgsql volatile security definer set search_path = public as $$
+language plpgsql volatile security definer set search_path = '' as $$
 declare
   p record;
   r jsonb;
 begin
   select * into p from public.equipo_solicitud_previa(p_solicitud, 'crear', null);
-  if not p.valida then return jsonb_build_object('ok', false, 'error', 'Solicitud no válida. Cierra la ventana y vuelve a intentarlo.'); end if;
+  if not p.valida then return jsonb_build_object('ok', false, 'codigo', 'solicitud_no_valida', 'error', 'Solicitud no válida. Cierra la ventana y vuelve a intentarlo.'); end if;
   if (p.previa).id is not null then
+    if (p.previa).trabajadora_id is distinct from p_trabajadora_id or (p.previa).fecha is distinct from p_fecha
+       or ((p.previa).horas)[1] is distinct from p_hora or (p.previa).servicio_ids is distinct from p_servicio_ids
+       or regexp_replace((p.previa).cliente_telefono, '\D', '', 'g') <> regexp_replace(coalesce(p_telefono, ''), '\D', '', 'g')
+       or (p.previa).cliente_nombre <> left(btrim(coalesce(p_nombre, '')), 60) then
+      return jsonb_build_object('ok', false, 'codigo', 'solicitud_distinta', 'error', 'Esta solicitud ya se envió con otros datos. Cierra la ventana y vuelve a intentarlo.');
+    end if;
     return jsonb_build_object('ok', true, 'repetida', true, 'solicitud', p_solicitud,
       'hora', to_char(((p.previa).horas)[1], 'HH24:MI'),
       'fin',  to_char(((p.previa).horas)[cardinality((p.previa).horas)] + interval '30 minutes', 'HH24:MI'));
@@ -172,14 +213,18 @@ end $$;
 create or replace function public.equipo_mover(p_cita_id integer, p_trabajadora_id integer, p_fecha date, p_hora time,
                                                p_solicitud uuid)
 returns jsonb
-language plpgsql volatile security definer set search_path = public as $$
+language plpgsql volatile security definer set search_path = '' as $$
 declare
   p record;
   r jsonb;
 begin
   select * into p from public.equipo_solicitud_previa(p_solicitud, 'mover', p_cita_id);
-  if not p.valida then return jsonb_build_object('ok', false, 'error', 'Solicitud no válida. Cierra la ventana y vuelve a intentarlo.'); end if;
+  if not p.valida then return jsonb_build_object('ok', false, 'codigo', 'solicitud_no_valida', 'error', 'Solicitud no válida. Cierra la ventana y vuelve a intentarlo.'); end if;
   if (p.previa).id is not null then
+    if (p.previa).trabajadora_id is distinct from p_trabajadora_id or (p.previa).fecha is distinct from p_fecha
+       or ((p.previa).horas)[1] is distinct from p_hora then
+      return jsonb_build_object('ok', false, 'codigo', 'solicitud_distinta', 'error', 'Esta solicitud ya se envió con otros datos. Cierra la ventana y vuelve a intentarlo.');
+    end if;
     return jsonb_build_object('ok', true, 'repetida', true, 'solicitud', p_solicitud);
   end if;
   perform set_config('equipo.solicitud', p_solicitud::text, true);
@@ -191,13 +236,13 @@ end $$;
 
 create or replace function public.equipo_cancelar(p_cita_id integer, p_motivo text, p_solicitud uuid)
 returns jsonb
-language plpgsql volatile security definer set search_path = public as $$
+language plpgsql volatile security definer set search_path = '' as $$
 declare
   p record;
   r jsonb;
 begin
   select * into p from public.equipo_solicitud_previa(p_solicitud, 'cancelar', p_cita_id);
-  if not p.valida then return jsonb_build_object('ok', false, 'error', 'Solicitud no válida. Cierra la ventana y vuelve a intentarlo.'); end if;
+  if not p.valida then return jsonb_build_object('ok', false, 'codigo', 'solicitud_no_valida', 'error', 'Solicitud no válida. Cierra la ventana y vuelve a intentarlo.'); end if;
   if (p.previa).id is not null then
     return jsonb_build_object('ok', true, 'repetida', true, 'solicitud', p_solicitud);
   end if;
@@ -209,12 +254,13 @@ begin
 end $$;
 
 -- ── 6. Historial de operaciones ──
--- Trabajadora: solo los cambios que ha hecho ella (autor_id = su trabajadora).
--- Usuario del salón (salon_usuarios): todos los cambios del móvil y de los enlaces de las clientas,
--- con el nombre del autor; no los del propio escritorio (escritorio_reservar).
--- Sin teléfono ni apellido de la clienta: solo el nombre de pila para reconocer la cita.
+-- Trabajadora: solo sus cambios (autor_id = mi_trabajadora(), vinculada por identificador de Auth).
+-- Salón: todos los del móvil y de las clientas, con autor; no los del propio escritorio.
+-- Sin teléfono ni apellido. «conservada» y «rechazado» se derivan del estado oficial para los móviles que
+-- aún leen esos campos (PR #12); no son otro sistema de estados. En mover/cancelar en conflicto o
+-- rechazados, «cita_actual» dice dónde sigue la cita original (la propuesta es fecha/hora).
 create or replace function public.equipo_operaciones(p_dias integer default 14) returns jsonb
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = '' as $$
 declare
   v_autor record;
   v_salon boolean := public.es_salon();
@@ -227,11 +273,18 @@ begin
              'fecha', c.fecha, 'hora', to_char(c.horas[1], 'HH24:MI'),
              'clienta', split_part(btrim(c.cliente_nombre), ' ', 1),
              'aplicado', c.aplicado, 'aplicado_en', c.aplicado_en,
-             'estado', case when not c.aplicado then 'pendiente' else coalesce(c.estado_sync, 'indeterminada') end,
+             'estado', e.estado,
+             'conservada', e.estado = 'conflicto',
+             'rechazado', e.estado = 'rechazada',
              'mensaje', case when c.aplicado then c.mensaje_sync else '' end,
-             'revisar', c.aplicado and coalesce(c.estado_sync, 'indeterminada') in ('conflicto', 'indeterminada'),
+             'revisar', e.estado in ('conflicto', 'indeterminada'),
+             'cita_actual', case when c.tipo in ('mover', 'cancelar') and e.estado in ('conflicto', 'rechazada') then
+               (select jsonb_build_object('fecha', a.fecha, 'hora', to_char(a.horas[1], 'HH24:MI'), 'estado', a.estado)
+                  from public.agenda a where a.id = c.cita_id limit 1) end,
              'autor', case when v_salon then c.autor_nombre end) as j
     from public.cambios c
+    cross join lateral (select case when not c.aplicado then 'pendiente'
+                                    else coalesce(c.estado_sync, 'indeterminada') end as estado) e
     where c.creado >= now() - make_interval(days => v_dias)
       and case when v_salon then c.autor_nombre <> 'Escritorio'
                else c.autor_id is not null and c.autor_id = v_autor.autor_id end
@@ -239,36 +292,47 @@ begin
     limit 50) x), '[]'::jsonb);
 end $$;
 
--- ── 7. agenda_equipo: igual que antes + contrato y resultados ──
-create or replace function public.agenda_equipo(p_desde date, p_hasta date) returns jsonb
-language plpgsql stable security definer set search_path = public as $$
-begin
-  perform public.equipo_autor();
-  if p_desde is null or p_hasta is null or p_hasta < p_desde or p_hasta - p_desde > 62 then
-    raise exception 'Fechas no válidas' using errcode = '22023';
-  end if;
+-- ── 7. agenda_equipo: la versión vigente intacta + contrato y resultados ──
+create table if not exists public.equipo_contrato2_respaldo (
+  objeto     text        primary key,
+  definicion text        not null,
+  permisos   text,
+  guardado   timestamptz not null default now()
+);
+alter table public.equipo_contrato2_respaldo enable row level security;   -- sin políticas: nadie desde la API
+revoke all on public.equipo_contrato2_respaldo from public, anon, authenticated;
 
-  return jsonb_build_object(
-    'contrato', 2,
-    'publicada', (select fecha from public.publicacion where id = 1),
-    'personal', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nombre', nombre, 'apellido', apellido, 'color', color,
-                                                               'dias_libres', dias_libres, 'secciones', secciones) order by nombre)
-                          from public.personal), '[]'),
-    'horario', coalesce((select jsonb_agg(to_jsonb(h) order by h.dia) from public.horario h), '[]'),
-    'dias_cerrados', coalesce((select jsonb_agg(c.fecha order by c.fecha) from public.dias_cerrados c
-                               where c.fecha between p_desde and p_hasta), '[]'),
-    'ausencias', coalesce((select jsonb_agg(to_jsonb(a)) from public.ausencias a
-                           where a.desde <= p_hasta and a.hasta >= p_desde), '[]'),
-    'citas', coalesce((select jsonb_agg(to_jsonb(v) order by v.fecha, v.horas[1]) from public.agenda_vigente(p_desde, p_hasta) v), '[]'),
-    'resultados', public.equipo_operaciones(14));
+do $$
+declare
+  def text := pg_get_functiondef('public.agenda_equipo(date, date)'::regprocedure);
+begin
+  if position('equipo-contrato-2' in def) = 0 then
+    -- Primera aplicación (o tras revertir): guardar la versión vigente y conservarla como agenda_equipo_previa
+    insert into public.equipo_contrato2_respaldo (objeto, definicion, permisos)
+    values ('agenda_equipo', def,
+            (select p.proacl::text from pg_catalog.pg_proc p where p.oid = 'public.agenda_equipo(date, date)'::regprocedure))
+    on conflict (objeto) do update set definicion = excluded.definicion, permisos = excluded.permisos, guardado = now();
+    execute regexp_replace(def, 'FUNCTION public\.agenda_equipo\(', 'FUNCTION public.agenda_equipo_previa(');
+  elsif to_regprocedure('public.agenda_equipo_previa(date, date)') is null then
+    raise exception 'agenda_equipo ya es la del contrato 2 pero falta agenda_equipo_previa: usa el script de reversión antes de repetir.'
+      using errcode = '55000';
+  end if;
 end $$;
 
--- ── 8. Permisos (repetir este bloque si se vuelve a ejecutar permisos.sql de la app) ──
+create or replace function public.agenda_equipo(p_desde date, p_hasta date) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  -- equipo-contrato-2: la versión anterior (agenda_equipo_previa) valida quién llama y las fechas
+  return public.agenda_equipo_previa(p_desde, p_hasta)
+         || jsonb_build_object('contrato', 2, 'resultados', public.equipo_operaciones(14));
+end $$;
+
+-- ── 8. Permisos (permisos.sql del escritorio ya incluye estas firmas) ──
 revoke all on function public.cambio_conservado(public.cambios), public.interpretar_resultado(public.cambios),
   public.cambios_estado_sync(), public.equipo_solicitud_previa(uuid, text, integer),
   public.equipo_crear(integer, date, time, integer[], integer, text, text, text, text, uuid),
   public.equipo_mover(integer, integer, date, time, uuid), public.equipo_cancelar(integer, text, uuid),
-  public.equipo_operaciones(integer), public.agenda_equipo(date, date)
+  public.equipo_operaciones(integer), public.agenda_equipo(date, date), public.agenda_equipo_previa(date, date)
   from public, anon, authenticated;
 grant execute on function
   public.equipo_crear(integer, date, time, integer[], integer, text, text, text, text, uuid),
@@ -276,7 +340,7 @@ grant execute on function
   public.equipo_operaciones(integer), public.agenda_equipo(date, date)
   to authenticated;
 
-commit;
-
--- PostgREST recarga las funciones nuevas (en Supabase también se puede hacer desde el panel)
+-- PostgREST recarga las funciones al confirmar (NOTIFY es transaccional)
 notify pgrst, 'reload schema';
+
+commit;
