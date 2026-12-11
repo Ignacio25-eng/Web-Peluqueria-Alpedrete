@@ -22,7 +22,17 @@ Probado con los archivos exactos de `ec957ff34bced6e5b96af02a26766283a7cbbb4c` (
 - Probado en secuencia (PGlite) y en una carrera real con publicaciones (PostgreSQL 17, 6 vueltas).
 - Las firmas anteriores siguen existiendo para los móviles antiguos.
 
-## Dependencias nuevas del escritorio
+## Estado con `b44bc87` (W7)
+- **D4 resuelto:** con el `permisos.sql` de `b44bc87`, las firmas protegidas tienen permiso y `protege_cita = true`. Probado sin conceder permisos a mano.
+- **D5 resuelto:** vincular la ficha que reutiliza un número ya no quita el acceso a nadie. La prueba pasa y se ha quitado la marca `todo`.
+- **W7 adoptado:**
+  - Con `cerrar-firmas-antiguas.sql` y `permisos.sql`, las cuatro firmas antiguas quedan sin permiso. El móvil antiguo queda bloqueado sin crear ningún cambio.
+  - El móvil nuevo sigue moviendo y cancelando, y una agenda vieja da `cita_cambiada`.
+  - Crear citas no cambia.
+- **W1:** la web tampoco escribe `confirmaciones.cita_uid`. Lo comprueba una prueba sobre la migración y el móvil.
+- La coordinación anterior (`2bd83f1`) sigue rechazándose.
+
+## Dependencias del escritorio (historial: D4 y D5 ya resueltas en b44bc87)
 - **D4 (necesaria para la protección).** Añadir a la lista de `permisos.sql` estas firmas:
   - `public.equipo_mover(integer, integer, date, time, uuid, uuid)`
   - `public.equipo_cancelar(integer, text, uuid, uuid)`

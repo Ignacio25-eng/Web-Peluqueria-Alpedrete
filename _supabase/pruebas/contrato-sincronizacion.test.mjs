@@ -21,7 +21,7 @@ const aqui = path.dirname(fileURLToPath(import.meta.url));
 const MIGRACION = fs.readFileSync(path.join(aqui, '..', '2026-12-11-equipo-contrato-sincronizacion.sql'), 'utf8');
 const REVERTIR = fs.readFileSync(path.join(aqui, '..', '2026-12-11-equipo-contrato-sincronizacion-revertir.sql'), 'utf8');
 const SIMULACION = fs.readFileSync(path.join(aqui, 'simulacion-produccion.sql'), 'utf8');
-const { PGLITE_MODULE, ESQUEMA_SQL, COORDINACION_SQL, VINCULO_SQL, PERMISOS_SQL, SIMULAR_PRODUCCION_SQL } = process.env;
+const { PGLITE_MODULE, ESQUEMA_SQL, COORDINACION_SQL, VINCULO_SQL, PERMISOS_SQL, SIMULAR_PRODUCCION_SQL, CERRAR_FIRMAS_SQL } = process.env;
 const omitir = !PGLITE_MODULE || !ESQUEMA_SQL || !COORDINACION_SQL ? 'Faltan PGLITE_MODULE, ESQUEMA_SQL o COORDINACION_SQL: pruebas SQL omitidas' : false;
 
 const SALON = '00000000-0000-4000-8000-000000000001';
@@ -392,8 +392,7 @@ for (const completo of [false, true]) {
       'equipo_cancelar(integer,text,uuid)', 'equipo_operaciones(integer)', 'agenda_equipo(date,date)',
       'equipo_mi_identidad()', 'equipo_cita_vista(integer,uuid)',
       'equipo_mover(integer,integer,date,time without time zone,uuid,uuid)', 'equipo_cancelar(integer,text,uuid,uuid)'];
-    // D4 (dependencia del escritorio): permisos.sql de ec957ff aún no lista las firmas con p_cita_uid y las deja sin
-    // permiso al ejecutarse después. Se comprueba tal cual para que no pase inadvertido.
+    // D4 resuelto en el escritorio (b44bc87): permisos.sql concede también las firmas protegidas
     const protegidas = ['equipo_mover(integer,integer,date,time without time zone,uuid,uuid)', 'equipo_cancelar(integer,text,uuid,uuid)'];
     const filas = (await ctx.db.query(`select p.oid::regprocedure::text as f, p.proconfig,
         has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('anon', p.oid, 'execute') as anon
@@ -404,7 +403,7 @@ for (const completo of [false, true]) {
       assert.ok(r, f);
       assert.deepEqual(r.proconfig, ['search_path=""'], f);
       assert.equal(r.anon, false, f + ' anon');
-      const esperado = protegidas.includes(f) ? !completo : publicas.some(p => f.startsWith(p));
+      const esperado = protegidas.includes(f) || publicas.some(p => f.startsWith(p));
       assert.equal(r.auth, esperado, f + ' authenticated');
     }
     const previa = filas.find(x => x.f === 'agenda_equipo_previa(date,date)');
@@ -520,10 +519,6 @@ for (const completo of [false, true]) {
     p_solicitud => '${s}'::uuid, p_cita_uid => ${citaUid ? `'${citaUid}'` : 'null'}::uuid)`);
   // Copia restaurada en el salón: la cita que el móvil vio como 500 (uidCita(500)) pasa a ser la 900, y el número 500
   // lo ocupa OTRA cita (otra identidad y otra clienta)
-  // Con permisos.sql de ec957ff las firmas protegidas quedan sin permiso (D4). En el escenario completo se simula la
-  // corrección pendiente del escritorio (añadirlas a su lista) para probar la protección con vínculo y permisos.
-  const concederD4 = async ctx => { if (ctx.completo) await ctx.db.exec(`grant execute on function public.equipo_mover(integer, integer, date, time, uuid, uuid),
-    public.equipo_cancelar(integer, text, uuid, uuid) to authenticated`); };
   const renumerar = ctx => publicar(ctx, { citas: [cita(900, 1, '10:00', { uid: uidCita(500), cliente_nombre: 'Clienta500' }),
                                                  cita(500, 1, '16:00', { uid: uidCita(777), cliente_nombre: 'OtraClienta' })] });
 
@@ -533,8 +528,10 @@ for (const completo of [false, true]) {
     const d = await uno(ctx, ANA, `select public.agenda_equipo('${FECHA}'::date, '${FECHA}'::date)`);
     const c = d.citas.find(x => x.cita_id === 500);
     assert.equal(c.cita_uid, uidCita(500));
-    assert.equal(d.protege_cita, !completo, 'con permisos.sql de ec957ff las firmas protegidas quedan sin permiso (D4)');
-    assert.ok(!/insert\s+into\s+public\.personal_usuarios|update\s+public\.personal_usuarios|cita_uid\s*:=|set\s+cita_uid/i.test(MIGRACION), 'la migración no escribe identidades del escritorio');
+    assert.equal(d.protege_cita, true, 'firmas protegidas con permiso (también tras permisos.sql: D4 resuelto)');
+    assert.ok(!/insert\s+into\s+public\.(personal_usuarios|confirmaciones)|update\s+public\.(personal_usuarios|confirmaciones)|cita_uid\s*:=|set\s+cita_uid|cita_uid\s*=\s*(new|excluded)/i.test(MIGRACION), 'la migración no escribe identidades del escritorio (W1)');
+    const appMovil = fs.readFileSync(path.join(aqui, '..', '..', 'equipo', 'app.js'), 'utf8');
+    assert.ok(!/confirmaciones|cita_uid\s*:/.test(appMovil.replace(/p_cita_uid/g, '')), 'el móvil no escribe confirmaciones.cita_uid ni cambios.cita_uid (solo envía p_cita_uid)');
     if (!completo) {
       assert.equal((await moverP(ctx, ANA, 500, '12:00', crypto.randomUUID(), uidCita(500))).ok, true);
       const [m] = await cambios(ctx);
@@ -545,7 +542,7 @@ for (const completo of [false, true]) {
 
   test('Agenda desactualizada tras restaurar y renumerar: mover/cancelar con el número viejo no tocan otra cita' + nombre, { skip: omitirEste }, async () => {
     const ctx = await preparar({ completo });
-    await aplicar(ctx); await concederD4(ctx);
+    await aplicar(ctx);
     const vista = (await uno(ctx, ANA, `select public.agenda_equipo('${FECHA}'::date, '${FECHA}'::date)`)).citas.find(x => x.cita_id === 500);
     await renumerar(ctx);   // el móvil sigue mostrando la agenda anterior
     const m = await moverP(ctx, ANA, vista.cita_id, '12:00', crypto.randomUUID(), vista.cita_uid);
@@ -563,7 +560,7 @@ for (const completo of [false, true]) {
 
   test('Reintento con la misma solicitud después de una renumeración: repetida, no «cita cambiada» ni duplicado' + nombre, { skip: omitirEste }, async () => {
     const ctx = await preparar({ completo });
-    await aplicar(ctx); await concederD4(ctx);
+    await aplicar(ctx);
     const s = crypto.randomUUID();
     assert.equal((await moverP(ctx, ANA, 500, '12:00', s, uidCita(500))).ok, true);
     await renumerar(ctx);
@@ -611,7 +608,7 @@ for (const completo of [false, true]) {
   });
 
   if (completo) test('D5 (escritorio): vincular la ficha que reutiliza un número no debe quitar el acceso a quien lo tenía antes' + nombre,
-    { skip: omitirEste, todo: 'equipo_vincular/equipo_desvincular de ec957ff borran vínculos por trabajadora_id (número al vincular); tras renumerar afectan a otra persona' }, async () => {
+    { skip: omitirEste }, async () => {
     const ctx = await preparar({ completo });
     await aplicar(ctx);
     await crear(ctx, ANA, '11:00', crypto.randomUUID());
@@ -648,6 +645,34 @@ for (const completo of [false, true]) {
     assert.deepEqual(await operaciones(ctx, BEA), []);
   });
 }
+
+test('Firmas antiguas cerradas (cerrar-firmas-antiguas.sql + permisos.sql): el móvil antiguo queda bloqueado sin tocar citas; el nuevo sigue',
+  { skip: omitir || (!VINCULO_SQL || !PERMISOS_SQL || !CERRAR_FIRMAS_SQL ? 'Faltan VINCULO_SQL, PERMISOS_SQL o CERRAR_FIRMAS_SQL' : false) }, async () => {
+  const ctx = await preparar({ completo: true });
+  await aplicar(ctx);
+  await ctx.db.exec(fs.readFileSync(CERRAR_FIRMAS_SQL, 'utf8'));
+  await ctx.db.exec(fs.readFileSync(PERMISOS_SQL, 'utf8'));
+  await ctx.db.exec(fs.readFileSync(PERMISOS_SQL, 'utf8'));   // el cierre se mantiene en cada ejecución
+  const s = () => `'${crypto.randomUUID()}'::uuid`;
+  for (const sql of [`select public.equipo_mover(500, 1, '${FECHA}'::date, '12:00'::time)`,
+                     `select public.equipo_mover(p_cita_id => 500, p_trabajadora_id => 1, p_fecha => '${FECHA}'::date, p_hora => '12:00'::time, p_solicitud => ${s()})`,
+                     `select public.equipo_cancelar(500, '')`,
+                     `select public.equipo_cancelar(p_cita_id => 500, p_motivo => '', p_solicitud => ${s()})`])
+    await assert.rejects(() => como(ctx, ANA, sql), /permission denied|permiso/, sql);
+  assert.equal((await cambios(ctx)).length, 0, 'ningún cambio desde las firmas antiguas');
+  const d = await uno(ctx, ANA, `select public.agenda_equipo('${FECHA}'::date, '${FECHA}'::date)`);
+  assert.equal(d.protege_cita, true);
+  const vista = d.citas.find(x => x.cita_id === 500);
+  await publicar(ctx, { citas: [cita(900, 1, '10:00', { uid: uidCita(500) }), cita(500, 1, '16:00', { uid: uidCita(777) })] });
+  const m = await uno(ctx, ANA, `select public.equipo_mover(p_cita_id => 500, p_trabajadora_id => 1, p_fecha => '${FECHA}'::date, p_hora => '12:00'::time,
+    p_solicitud => ${s()}, p_cita_uid => '${vista.cita_uid}'::uuid)`);
+  assert.equal(m.codigo, 'cita_cambiada', 'móvil nuevo con agenda vieja: bloqueado sin tocar la otra cita');
+  assert.equal((await cambios(ctx)).length, 0);
+  const ok = await uno(ctx, ANA, `select public.equipo_cancelar(p_cita_id => 900, p_motivo => '', p_solicitud => ${s()}, p_cita_uid => '${uidCita(500)}'::uuid)`);
+  assert.equal(ok.ok, true, 'móvil nuevo con la agenda actual: funciona (las protegidas delegan en las antiguas como su dueño)');
+  assert.equal((await cambios(ctx))[0].cita_uid, uidCita(500));
+  assert.equal((await crear(ctx, ANA, '13:00', crypto.randomUUID())).ok, true, 'crear no cambia');
+});
 
 test('Con una coordinación anterior sin identidades (uid / cita_uid) la migración se detiene y no cambia nada',
   { skip: omitir || (!process.env.COORDINACION_ANTERIOR_SQL ? 'Falta COORDINACION_ANTERIOR_SQL' : false) }, async () => {

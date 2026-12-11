@@ -10,7 +10,17 @@ Para la propietaria y para quien despliegue el escritorio. Nada de esto se ha ej
 | 1 | `coordinacion-agendas.sql` (escritorio `ec957ff` o posterior, con `uid`/`cita_uid`) | Escritorio | **Obligatoria.** Sin ella, o con una versión sin identidades, el contrato 2 se detiene con un error |
 | 2 | `_supabase/2026-12-11-equipo-contrato-sincronizacion.sql` | Web | Una transacción. Se puede repetir |
 | 3 | `vinculo-trabajadoras.sql` | Escritorio | Vínculo de la cuenta de Auth con la identidad permanente de la ficha. Después, el salón vincula con `equipo_vincular` |
-| 4 | `permisos.sql` | Escritorio | Siempre el último. ⚠ **D4:** debe incluir las dos firmas con `p_cita_uid`. Si no, la protección ante agendas desactualizadas queda inactiva (`protege_cita: false`) |
+| 4 | `permisos.sql` (escritorio `b44bc87` o posterior) | Escritorio | Siempre el último. Concede las firmas protegidas (D4 resuelto): `agenda_equipo.protege_cita = true` |
+| 5 | **Más tarde, opcional:** `cerrar-firmas-antiguas.sql` y después `permisos.sql` | Escritorio | Retira las firmas de mover y cancelar sin `p_cita_uid` (W7). Ver «Cuándo cerrar las firmas antiguas» |
+
+### Cuándo cerrar las firmas antiguas
+1. Publicar el móvil de esta rama (`app.js?v=10`), que envía `p_cita_uid` cuando `protege_cita = true`.
+2. Esperar a que todos los móviles instalados se hayan actualizado (aviso «Hay una nueva versión»). Comprobación: en los cambios recientes de `mover` y `cancelar` del móvil, la columna `solicitud` y `cita_uid` deben estar rellenas. Un móvil antiguo no envía `solicitud`.
+3. Con autorización, ejecutar `cerrar-firmas-antiguas.sql` y después `permisos.sql`. El cierre se mantiene en cada ejecución posterior de `permisos.sql`.
+4. Efecto: un móvil antiguo recibe «permiso denegado» al mover o cancelar, no modifica ninguna cita y tiene que recargarse. Crear citas, fichar y la web no cambian. El móvil nuevo sigue funcionando. Probado en local.
+5. Deshacer: `drop table public.equipo_firmas_protegidas;` y `permisos.sql`.
+
+Mientras no se cierren, un móvil antiguo con la agenda vieja tras una restauración que renumere citas puede pedir el cambio sobre otra cita. Es el riesgo que elimina el cierre.
 
 ⚠ **Dependencia pendiente del escritorio:** `coordinacion-agendas.sql` redefine `motivo_ocupado`, `equipo_crear`, `equipo_mover`, `equipo_cancelar`, `publicar_agenda` y `responder_confirmacion`. Antes de aplicarla en producción, el escritorio debe comprobar que no deshace `fix_pending_booking_occupancy` ni `serialize_booking_limits_and_confirmation_requests` (comparar con `pg_get_functiondef` de producción). El contrato 2 no redefine ninguna de esas funciones: solo delega en ellas.
 
