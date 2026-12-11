@@ -4,8 +4,9 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),test=require('node:test');
 const html=fs.readFileSync('equipo/index.html','utf8'),sw=fs.readFileSync('equipo/sw.js','utf8');
 const migracion=fs.readFileSync('_supabase/2026-12-11-equipo-contrato-sincronizacion.sql','utf8');
-const scripts=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]);
-const principal=scripts.find(s=>s.includes('class SinSesion'));
+const app=fs.readFileSync('equipo/app.js','utf8');
+const scripts=[app,...[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(s=>s.trim())];
+const principal=app;
 function bloque(desde,hasta){const a=principal.indexOf(desde),b=principal.indexOf(hasta,a+desde.length);assert.ok(a>=0&&b>a,'No se encuentra el bloque '+desde);return principal.slice(a,b);}
 const ESC=bloque('const esc =','\n');
 const CLASES='class SinSesion extends Error {} class OperacionObsoleta extends Error {}';
@@ -306,6 +307,13 @@ test('CSP limita conexiones y scripts',()=>{
  const csp=(html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)||[])[1];assert.ok(csp,'falta la CSP');
  assert.match(csp,/connect-src 'self' https:\/\/jazzbriexlsmmotuxzit\.supabase\.co;/);assert.match(csp,/object-src 'none'/);assert.match(csp,/base-uri 'none'/);
  assert.ok(!csp.includes('unsafe-eval'));assert.ok(!/script-src[^;]*https?:/.test(csp),'sin scripts externos');
+ assert.match(csp,/script-src 'self';/);assert.ok(!/script-src[^;]*unsafe-inline/.test(csp),'scripts en línea prohibidos');
+});
+test('Sin scripts en línea y app.js versionado igual en la página y en la caché',()=>{
+ assert.equal(scripts.length,1,'no debe quedar ningún <script> con código en index.html');
+ const src=(html.match(/<script src="(app\.js\?v=[^"]+)"><\/script>/)||[])[1];assert.ok(src,'falta <script src="app.js?v=…">');
+ assert.ok(sw.includes(`'./${src}'`),'sw.js debe precachear '+src);
+ assert.ok(!/javascript:/i.test(html+app),'sin URL javascript:');
 });
 test('Sin credenciales secretas ni manejadores en línea',()=>{
  for(const [n,t] of [['index.html',html],['sw.js',sw],['migración',migracion]]){assert.ok(!/service_role|sb_secret_|eyJhbGciOi/.test(t),n);}
@@ -315,6 +323,11 @@ test('Sin credenciales secretas ni manejadores en línea',()=>{
 test('Colores publicados no pueden inyectar estilos',()=>{
  const ctx=vm.createContext({});vm.runInContext(bloque('const colorSeguro','\n')+';globalThis.c=colorSeguro;',ctx);
  assert.equal(ctx.c('#AABBCC'),'#AABBCC');for(const v of ['red;background:url(x)','#fff" onmouseover="x','expression(1)',null])assert.equal(ctx.c(v),'#B8827F');
+});
+test('Teléfono enmascarado por el servidor se muestra sin enlace para llamar',()=>{
+ const ctx=vm.createContext({});vm.runInContext(bloque('const telefonoLlamable','\n')+';globalThis.t=telefonoLlamable;',ctx);
+ assert.equal(ctx.t('+34 600 000 111'),true);assert.equal(ctx.t('••• ••• 222'),false);assert.equal(ctx.t(''),false);
+ assert.match(bloque('function tarjetaCita(','function pintarSemana'),/telefonoLlamable\(tel\) \? `<a class="tel" href="tel:/);
 });
 test('Horas del servidor no pueden inyectar HTML',()=>{
  const ctx=vm.createContext({});vm.runInContext(bloque('const hm =','\n')+';globalThis.hm=hm;',ctx);

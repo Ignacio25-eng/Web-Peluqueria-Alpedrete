@@ -53,10 +53,12 @@ function servidor(){
 }
 
 function abrir(s,almacen={}){
- const {JSDOM,VirtualConsole}=require(process.env.JSDOM_MODULE);
+ const {JSDOM,VirtualConsole,ResourceLoader}=require(process.env.JSDOM_MODULE);
+ // app.js se sirve desde el disco; cualquier otra URL (fuentes de Google…) devuelve vacío: sin red
+ class CargadorLocal extends ResourceLoader{fetch(url){const u=new URL(url);return Promise.resolve(u.origin==='https://example.test'&&u.pathname==='/equipo/app.js'?fs.readFileSync('equipo/app.js'):Buffer.from(''));}}
  let enLinea=true;const errores=[];
  const consola=new VirtualConsole();consola.on('jsdomError',e=>errores.push(e.message+' '+(e.detail?.stack||e.detail||'')));consola.on('error',(...a)=>errores.push(a.join(' ')));
- const dom=new JSDOM(html,{url:'https://example.test/equipo/',runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:consola,beforeParse(w){
+ const dom=new JSDOM(html,{url:'https://example.test/equipo/',runScripts:'dangerously',resources:new CargadorLocal(),pretendToBeVisual:true,virtualConsole:consola,beforeParse(w){
   for(const [k,v] of Object.entries(almacen))w.localStorage.setItem(k,v);
   w.fetch=s.fetch;w.confirm=()=>true;w.scrollTo=()=>{};
   w.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
