@@ -4,12 +4,22 @@
 --  PREPARADA, NO APLICADA. No ejecutar en producción sin validarla antes en un proyecto de pruebas
 --  (ver _supabase/DESPLIEGUE-Y-RECUPERACION.md). Se puede volver a ejecutar.
 --
---  ORDEN OBLIGATORIO (el mismo que documenta el escritorio):
---    1. esquema.sql (ya aplicado en producción, con sus migraciones posteriores)
---    2. coordinacion-agendas.sql (escritorio)                ← REQUISITO: sin ella esta migración se detiene
+--  ORDEN OBLIGATORIO (supabase/DESPLIEGUE-INCREMENTAL.md del escritorio, commit ec957ff):
+--    1. producción actual (sus migraciones ya aplicadas)
+--    2. coordinacion-agendas.sql (escritorio, con identidades uid / cita_uid) ← REQUISITO: sin ella se detiene
 --    3. ESTE ARCHIVO
 --    4. vinculo-trabajadoras.sql (escritorio)
---    5. permisos.sql (escritorio; ya conoce las firmas de este archivo)
+--    5. permisos.sql (escritorio; SIEMPRE el último). ⚠ Debe incluir también las dos firmas con p_cita_uid
+--       (dependencia D4); si no, el móvil vuelve a las firmas sin esa protección (ver agenda_equipo.protege_cita).
+--
+--  Identidades (requisitos W1–W6 del escritorio):
+--   · No escribe personal_usuarios, personal.uid, agenda.uid ni cambios.cita_uid (los rellena el escritorio y
+--     su disparador cambios_identidad_cita).
+--   · No usa el número de la trabajadora como identidad: el historial va por la identidad permanente de la ficha
+--     (cambios.autor_uid, tomada del vínculo de la cuenta) o, si aún no la hay, por la cuenta de Auth
+--     (cambios.autor_cuenta). Las operaciones anteriores a esta migración no tienen autoría segura: solo las ve el salón.
+--   · Mover y cancelar pueden llevar p_cita_uid (la identidad de la cita que se vio): si la agenda del salón ha
+--     cambiado y ese número es ya otra cita, no se toca nada («cita_cambiada»).
 --
 --  Todo va en UNA transacción. Si falta una dependencia se detiene con un error y no cambia nada.
 --
@@ -50,7 +60,8 @@ begin
     ['cambios', 'cita_id'], ['cambios', 'trabajadora_id'], ['cambios', 'fecha'], ['cambios', 'horas'],
     ['cambios', 'servicio_ids'], ['cambios', 'cliente_nombre'], ['cambios', 'cliente_telefono'], ['cambios', 'aplicado'],
     ['cambios', 'aplicado_en'], ['cambios', 'resultado'], ['agenda', 'id'], ['agenda', 'web_id'], ['agenda', 'estado'],
-    ['agenda', 'trabajadora_id'], ['agenda', 'fecha'], ['agenda', 'horas']] loop
+    ['agenda', 'trabajadora_id'], ['agenda', 'fecha'], ['agenda', 'horas'],
+    ['personal', 'uid'], ['agenda', 'uid'], ['cambios', 'cita_uid']] loop
     if not exists (select 1 from information_schema.columns
                    where table_schema = 'public' and table_name = col[1] and column_name = col[2]) then
       falta := falta || ('columna ' || col[1] || '.' || col[2]);
@@ -70,6 +81,10 @@ begin
                 pg_get_functiondef('public.motivo_ocupado(integer, date, time[], integer)'::regprocedure)) = 0 then
       falta := falta || 'motivo_ocupado sin la corrección de altas pendientes de coordinacion-agendas.sql'::text;
     end if;
+    if not exists (select 1 from pg_catalog.pg_trigger t where t.tgrelid = 'public.cambios'::regclass
+                   and t.tgname = 'cambios_identidad_cita' and not t.tgisinternal) then
+      falta := falta || 'disparador cambios_identidad_cita (identidad de las citas de coordinacion-agendas.sql)'::text;
+    end if;
   end if;
   if cardinality(falta) > 0 then
     raise exception 'Contrato 2 de Equipo: faltan dependencias obligatorias. No se ha aplicado nada.'
@@ -85,6 +100,11 @@ alter table public.cambios add column if not exists mensaje_sync text not null d
 alter table public.cambios drop constraint if exists cambios_estado_sync_check;
 alter table public.cambios add constraint cambios_estado_sync_check
   check (estado_sync is null or estado_sync in ('sincronizada', 'conflicto', 'rechazada', 'indeterminada'));
+-- Autoría permanente (nunca el número de la ficha, que puede cambiar o reutilizarse)
+alter table public.cambios add column if not exists autor_uid    uuid;   -- identidad permanente de la ficha
+alter table public.cambios add column if not exists autor_cuenta uuid;   -- usuario de Auth que hizo la operación
+create index if not exists cambios_autor_uid on public.cambios (autor_uid, creado desc) where autor_uid is not null;
+create index if not exists cambios_autor_cuenta on public.cambios (autor_cuenta, creado desc) where autor_cuenta is not null;
 create unique index if not exists cambios_solicitud on public.cambios (solicitud) where solicitud is not null;
 create index if not exists cambios_autor_creado on public.cambios (autor_id, creado desc);
 create index if not exists cambios_creado on public.cambios (creado desc);
@@ -101,6 +121,29 @@ language sql stable security definer set search_path = '' as $$
     else false
   end;
 $$;
+
+-- ── 2b. Identidad permanente de la trabajadora que ha entrado (nunca el número, el nombre ni el email) ──
+-- Con vinculo-trabajadoras.sql: el uid de la ficha vinculada a la cuenta (vínculo activo). Antes de ese archivo,
+-- o con una versión que no tenga identidades: el uid de la ficha que da mi_trabajadora() en este momento.
+create or replace function public.equipo_mi_identidad() returns uuid
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v uuid;
+begin
+  if auth.uid() is null then return null; end if;
+  if to_regclass('public.personal_usuarios') is not null then
+    begin
+      execute 'select v.trabajadora_uid from public.personal_usuarios v
+                where v.user_id = $1 and v.estado = ''activo'' and v.trabajadora_uid is not null limit 1'
+        into v using auth.uid();
+      return v;   -- vínculo provisional o en revisión: sin identidad (no se adivina)
+    exception when undefined_column then
+      null;       -- vínculo antiguo sin identidades: como antes de vinculo-trabajadoras.sql
+    end;
+  end if;
+  select p.uid into v from public.personal p where p.id = public.mi_trabajadora();
+  return v;
+end $$;
 
 -- ── 3. Interpretación de aplicados[].resultado (formato acordado con el escritorio) ──
 --   ''                                                        → sincronizada
@@ -140,6 +183,12 @@ begin
   if tg_op = 'INSERT' then
     v_solicitud := nullif(current_setting('equipo.solicitud', true), '');
     if new.solicitud is null and v_solicitud is not null then new.solicitud := v_solicitud::uuid; end if;
+    -- Autoría permanente: la cuenta que hace la operación y, si es una trabajadora, la identidad de su ficha.
+    -- cita_uid NO se toca: la rellena cambios_identidad_cita (escritorio).
+    if auth.uid() is not null then
+      new.autor_cuenta := coalesce(new.autor_cuenta, auth.uid());
+      if new.autor_id is not null and new.autor_uid is null then new.autor_uid := public.equipo_mi_identidad(); end if;
+    end if;
   end if;
   if new.aplicado and (tg_op = 'INSERT' or old.aplicado is distinct from new.aplicado
                        or old.resultado is distinct from new.resultado) then
@@ -174,8 +223,10 @@ begin
   perform pg_advisory_xact_lock(hashtext('equipo:solicitud:' || p_solicitud::text));
   select * into previa from public.cambios c where c.solicitud = p_solicitud;
   if previa.id is not null then
-    valida := previa.tipo = p_tipo and previa.autor_id is not distinct from v_autor.autor_id
-              and previa.autor_nombre = v_autor.autor_nombre
+    -- La autora se reconoce por su cuenta, no por el número de ficha (que puede cambiar entre el envío y el reintento)
+    valida := previa.tipo = p_tipo
+              and case when previa.autor_cuenta is not null then previa.autor_cuenta = auth.uid()
+                       else previa.autor_id is not distinct from v_autor.autor_id and previa.autor_nombre = v_autor.autor_nombre end
               and (p_cita_id is null or previa.cita_id is not distinct from p_cita_id);
   end if;
 end $$;
@@ -253,6 +304,66 @@ begin
   return r;
 end $$;
 
+-- ── 5b. Mover y cancelar con la identidad de la cita que vio el móvil (p_cita_uid) ──
+-- Escenario: el móvil tiene una agenda vieja; el salón restaura una copia y renumera; el número 500 que ve el
+-- móvil ahora es OTRA cita. Con p_cita_uid, la operación solo sigue si agenda.id = p_cita_id sigue siendo la cita
+-- con esa identidad. Se comprueba con el bloqueo global (781342,1) tomado, el mismo que publicar_agenda: la agenda
+-- no puede cambiar entre la comprobación y el alta del cambio, así que cambios_identidad_cita (escritorio) guarda la
+-- misma identidad. Orden de bloqueos: solicitud → global → día (igual que el resto).
+-- p_cita_uid null solo vale si esa cita tampoco tiene identidad (escritorio anterior); si la tiene, la agenda del
+-- móvil es anterior a las identidades y se pide actualizarla.
+create or replace function public.equipo_cita_vista(p_cita_id integer, p_cita_uid uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.agenda a where a.id = p_cita_id and a.uid is not distinct from p_cita_uid);
+$$;
+
+create or replace function public.equipo_mover(p_cita_id integer, p_trabajadora_id integer, p_fecha date, p_hora time,
+                                               p_solicitud uuid, p_cita_uid uuid)
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  p record;
+begin
+  select * into p from public.equipo_solicitud_previa(p_solicitud, 'mover', p_cita_id);
+  if p.valida and (p.previa).id is not null then
+    if (p.previa).cita_uid is distinct from p_cita_uid then
+      return jsonb_build_object('ok', false, 'codigo', 'solicitud_distinta', 'error', 'Esta solicitud ya se envió con otros datos. Cierra la ventana y vuelve a intentarlo.');
+    end if;
+    return public.equipo_mover(p_cita_id, p_trabajadora_id, p_fecha, p_hora, p_solicitud);   -- «repetida»
+  end if;
+  if p.valida then
+    perform pg_advisory_xact_lock(781342, 1);
+    if not public.equipo_cita_vista(p_cita_id, p_cita_uid) then
+      return jsonb_build_object('ok', false, 'codigo', 'cita_cambiada',
+        'error', 'La agenda del salón ha cambiado y esta cita ya no es la que tenías en pantalla. Actualiza la agenda y vuelve a intentarlo.');
+    end if;
+  end if;
+  return public.equipo_mover(p_cita_id, p_trabajadora_id, p_fecha, p_hora, p_solicitud);
+end $$;
+
+create or replace function public.equipo_cancelar(p_cita_id integer, p_motivo text, p_solicitud uuid, p_cita_uid uuid)
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  p record;
+begin
+  select * into p from public.equipo_solicitud_previa(p_solicitud, 'cancelar', p_cita_id);
+  if p.valida and (p.previa).id is not null then
+    if (p.previa).cita_uid is distinct from p_cita_uid then
+      return jsonb_build_object('ok', false, 'codigo', 'solicitud_distinta', 'error', 'Esta solicitud ya se envió con otros datos. Cierra la ventana y vuelve a intentarlo.');
+    end if;
+    return public.equipo_cancelar(p_cita_id, p_motivo, p_solicitud);
+  end if;
+  if p.valida then
+    perform pg_advisory_xact_lock(781342, 1);
+    if not public.equipo_cita_vista(p_cita_id, p_cita_uid) then
+      return jsonb_build_object('ok', false, 'codigo', 'cita_cambiada',
+        'error', 'La agenda del salón ha cambiado y esta cita ya no es la que tenías en pantalla. Actualiza la agenda y vuelve a intentarlo.');
+    end if;
+  end if;
+  return public.equipo_cancelar(p_cita_id, p_motivo, p_solicitud);
+end $$;
+
 -- ── 6. Historial de operaciones ──
 -- Trabajadora: solo sus cambios (autor_id = mi_trabajadora(), vinculada por identificador de Auth).
 -- Salón: todos los del móvil y de las clientas, con autor; no los del propio escritorio.
@@ -262,11 +373,14 @@ end $$;
 create or replace function public.equipo_operaciones(p_dias integer default 14) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
-  v_autor record;
-  v_salon boolean := public.es_salon();
-  v_dias  integer := least(greatest(coalesce(p_dias, 14), 1), 31);
+  v_autor  record;
+  v_salon  boolean := public.es_salon();
+  v_dias   integer := least(greatest(coalesce(p_dias, 14), 1), 31);
+  v_uid    uuid;
+  v_cuenta uuid := auth.uid();
 begin
-  select * into v_autor from public.equipo_autor();
+  select * into v_autor from public.equipo_autor();   -- sin acceso → 42501
+  v_uid := public.equipo_mi_identidad();
   return coalesce((select jsonb_agg(x.j order by x.creado desc) from (
     select c.creado, jsonb_build_object(
              'id', c.id, 'solicitud', c.solicitud, 'tipo', c.tipo, 'creado', c.creado,
@@ -286,8 +400,13 @@ begin
     cross join lateral (select case when not c.aplicado then 'pendiente'
                                     else coalesce(c.estado_sync, 'indeterminada') end as estado) e
     where c.creado >= now() - make_interval(days => v_dias)
+      -- Trabajadora: SOLO por identidad permanente de la ficha o, para lo hecho antes de tener identidad, por su
+      -- cuenta de Auth. Nunca por número, nombre ni email: un número reutilizado no hereda el historial de nadie.
+      -- Lo anterior a esta migración (sin autor_uid ni autor_cuenta) no tiene autoría segura: solo lo ve el salón.
       and case when v_salon then c.autor_nombre <> 'Escritorio'
-               else c.autor_id is not null and c.autor_id = v_autor.autor_id end
+               else c.autor_id is not null
+                    and ((c.autor_uid is not null and c.autor_uid = v_uid)
+                         or (c.autor_uid is null and c.autor_cuenta is not null and c.autor_cuenta = v_cuenta)) end
     order by c.creado desc
     limit 50) x), '[]'::jsonb);
 end $$;
@@ -323,8 +442,23 @@ create or replace function public.agenda_equipo(p_desde date, p_hasta date) retu
 language plpgsql stable security definer set search_path = '' as $$
 begin
   -- equipo-contrato-2: la versión anterior (agenda_equipo_previa) valida quién llama y las fechas
-  return public.agenda_equipo_previa(p_desde, p_hasta)
-         || jsonb_build_object('contrato', 2, 'resultados', public.equipo_operaciones(14));
+  -- Además: cita_uid de cada cita de la agenda (W6; es un identificador opaco de una cita que ya ve) y
+  -- protege_cita, que dice si el móvil puede usar las firmas con p_cita_uid (si permisos.sql las ha quitado, no).
+  return (
+    with base as (select public.agenda_equipo_previa(p_desde, p_hasta) as d)
+    select b.d
+      || jsonb_build_object('citas', coalesce((
+           select jsonb_agg(case when jsonb_typeof(c -> 'cita_id') = 'number'
+                                 then c || jsonb_build_object('cita_uid',
+                                        (select a.uid from public.agenda a where a.id = (c ->> 'cita_id')::integer))
+                                 else c end order by o)
+           from jsonb_array_elements(coalesce(b.d -> 'citas', '[]'::jsonb)) with ordinality x(c, o)), '[]'::jsonb))
+      || jsonb_build_object('contrato', 2, 'resultados', public.equipo_operaciones(14),
+           'protege_cita', pg_catalog.has_function_privilege('authenticated',
+              'public.equipo_mover(integer, integer, date, time, uuid, uuid)', 'execute')
+            and pg_catalog.has_function_privilege('authenticated',
+              'public.equipo_cancelar(integer, text, uuid, uuid)', 'execute'))
+    from base b);
 end $$;
 
 -- ── 8. Permisos (permisos.sql del escritorio ya incluye estas firmas) ──
@@ -332,11 +466,14 @@ revoke all on function public.cambio_conservado(public.cambios), public.interpre
   public.cambios_estado_sync(), public.equipo_solicitud_previa(uuid, text, integer),
   public.equipo_crear(integer, date, time, integer[], integer, text, text, text, text, uuid),
   public.equipo_mover(integer, integer, date, time, uuid), public.equipo_cancelar(integer, text, uuid),
-  public.equipo_operaciones(integer), public.agenda_equipo(date, date), public.agenda_equipo_previa(date, date)
+  public.equipo_operaciones(integer), public.agenda_equipo(date, date), public.agenda_equipo_previa(date, date),
+  public.equipo_mi_identidad(), public.equipo_cita_vista(integer, uuid),
+  public.equipo_mover(integer, integer, date, time, uuid, uuid), public.equipo_cancelar(integer, text, uuid, uuid)
   from public, anon, authenticated;
 grant execute on function
   public.equipo_crear(integer, date, time, integer[], integer, text, text, text, text, uuid),
   public.equipo_mover(integer, integer, date, time, uuid), public.equipo_cancelar(integer, text, uuid),
+  public.equipo_mover(integer, integer, date, time, uuid, uuid), public.equipo_cancelar(integer, text, uuid, uuid),
   public.equipo_operaciones(integer), public.agenda_equipo(date, date)
   to authenticated;
 

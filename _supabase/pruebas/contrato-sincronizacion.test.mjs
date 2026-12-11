@@ -3,7 +3,8 @@
 //
 // Uso (PowerShell):
 //   $env:PGLITE_MODULE = 'C:\ruta\node_modules\@electric-sql\pglite\dist\index.js'
-//   $env:ESQUEMA_SQL   = 'C:\ruta\app-del-salon\supabase\esquema.sql'
+//   $env:ESQUEMA_SQL   = 'C:\ruta\esquema.sql de main del escritorio'   (W5: el de main, sin coordinación)
+//   $env:SIMULAR_PRODUCCION_SQL = 'C:\ruta\pruebas\supabase-local\simular-produccion.sql'   # opcional (escritorio)
 //   $env:COORDINACION_SQL = 'C:\ruta\coordinacion-agendas.sql'   # OBLIGATORIA (requisito de la migración)
 //   $env:VINCULO_SQL      = 'C:\ruta\vinculo-trabajadoras.sql'   # escenario completo (opcional)
 //   $env:PERMISOS_SQL     = 'C:\ruta\permisos.sql'               # escenario completo (opcional)
@@ -20,13 +21,18 @@ const aqui = path.dirname(fileURLToPath(import.meta.url));
 const MIGRACION = fs.readFileSync(path.join(aqui, '..', '2026-12-11-equipo-contrato-sincronizacion.sql'), 'utf8');
 const REVERTIR = fs.readFileSync(path.join(aqui, '..', '2026-12-11-equipo-contrato-sincronizacion-revertir.sql'), 'utf8');
 const SIMULACION = fs.readFileSync(path.join(aqui, 'simulacion-produccion.sql'), 'utf8');
-const { PGLITE_MODULE, ESQUEMA_SQL, COORDINACION_SQL, VINCULO_SQL, PERMISOS_SQL } = process.env;
+const { PGLITE_MODULE, ESQUEMA_SQL, COORDINACION_SQL, VINCULO_SQL, PERMISOS_SQL, SIMULAR_PRODUCCION_SQL } = process.env;
 const omitir = !PGLITE_MODULE || !ESQUEMA_SQL || !COORDINACION_SQL ? 'Faltan PGLITE_MODULE, ESQUEMA_SQL o COORDINACION_SQL: pruebas SQL omitidas' : false;
 
 const SALON = '00000000-0000-4000-8000-000000000001';
 const ANA   = '00000000-0000-4000-8000-000000000002';
 const BEA   = '00000000-0000-4000-8000-000000000003';
 const NADIE = '00000000-0000-4000-8000-000000000004';
+const CARLA = '00000000-0000-4000-8000-000000000005';
+// Identidades permanentes de las fichas (W2): estables por ficha, independientes del número
+const UID_ANA = 'aaaaaaaa-1111-4000-8000-000000000001', UID_BEA = 'bbbbbbbb-2222-4000-8000-000000000002', UID_CARLA = 'cccccccc-3333-4000-8000-000000000003';
+const PERSONAL = [{ id: 1, uid: UID_ANA, nombre: 'Ana', email: 'ana@equipo.ejemplo.test' }, { id: 2, uid: UID_BEA, nombre: 'Bea', email: 'bea@equipo.ejemplo.test' }];
+const uidCita = id => '00000000-0000-4000-9000-' + String(id).padStart(12, '0');
 
 async function preparar({ completo = false, coordinacion = true } = {}) {
   const { PGlite } = await import(pathToFileURL(PGLITE_MODULE).href);
@@ -43,15 +49,17 @@ async function preparar({ completo = false, coordinacion = true } = {}) {
       ('${SALON}', 'salon@ejemplo.test', now()),
       ('${ANA}',   'ana@equipo.ejemplo.test', now()),
       ('${BEA}',   'bea@equipo.ejemplo.test', now()),
-      ('${NADIE}', 'nadie@ejemplo.test', now());`);
+      ('${NADIE}', 'nadie@ejemplo.test', now()),
+      ('${CARLA}', 'carla@equipo.ejemplo.test', now());`);
   await db.exec(fs.readFileSync(ESQUEMA_SQL, 'utf8'));
+  if (SIMULAR_PRODUCCION_SQL) await db.exec(fs.readFileSync(SIMULAR_PRODUCCION_SQL, 'utf8'));
   if (coordinacion) await db.exec(fs.readFileSync(COORDINACION_SQL, 'utf8'));
   if (completo) await db.exec(SIMULACION);
   await db.exec(`
     insert into public.salon_usuarios values ('${SALON}');
     insert into public.horario (dia, abierto, apertura, cierre) select d, true, '09:00', '20:00' from generate_series(0, 6) d;
     insert into public.servicios_equipo (id, nombre, seccion, duracion, orden) values (1, 'Corte ficticio', 'Peluquería', 30, 1), (2, 'Tinte ficticio', 'Peluquería', 60, 2);`);
-  const ctx = { db, generacion: 0, completo };
+  const ctx = { db, generacion: 0, completo, personal: PERSONAL };
   await publicar(ctx, { citas: [cita(500, 1, '10:00')] });
   return ctx;
 }
@@ -59,7 +67,7 @@ async function preparar({ completo = false, coordinacion = true } = {}) {
 // Fecha ficticia siempre futura (dentro del año que permiten las funciones)
 const FECHA = (() => { const d = new Date(); d.setDate(d.getDate() + 10); return d.toISOString().slice(0, 10); })();
 const cita = (id, trabajadora, hora, extra = {}) => ({ id, trabajadora_id: trabajadora, fecha: FECHA, horas: [hora], servicio_ids: [1], servicios: 'Corte ficticio',
-  cliente_nombre: 'Clienta' + id, cliente_apellido: 'Prueba', cliente_telefono: '600000000', estado: 'pendiente', origen: 'manual', web_id: '', ...extra });
+  cliente_nombre: 'Clienta' + id, cliente_apellido: 'Prueba', cliente_telefono: '600000000', estado: 'pendiente', origen: 'manual', web_id: '', uid: uidCita(id), ...extra });
 
 async function como(ctx, uid, sql, params = []) {
   await ctx.db.exec(`select set_config('request.jwt.claim.sub', '${uid}', false); set role authenticated;`);
@@ -68,10 +76,9 @@ async function como(ctx, uid, sql, params = []) {
 }
 const uno = async (ctx, uid, sql, params) => Object.values((await como(ctx, uid, sql, params))[0])[0];
 
-async function publicar(ctx, { citas, aplicados = [] }) {
-  const p = { instancia: 'pruebas', generacion: String(++ctx.generacion),
-    personal: [{ id: 1, nombre: 'Ana', email: 'ana@equipo.ejemplo.test' }, { id: 2, nombre: 'Bea', email: 'bea@equipo.ejemplo.test' }],
-    citas, aplicados };
+async function publicar(ctx, { citas, aplicados = [], personal = ctx.personal }) {
+  ctx.personal = personal;
+  const p = { instancia: 'pruebas', generacion: String(++ctx.generacion), personal, citas, aplicados };
   await como(ctx, SALON, 'select public.publicar_agenda($1::jsonb)', [JSON.stringify(p)]);
 }
 
@@ -82,7 +89,14 @@ const crear = (ctx, uid, hora, solicitud, trabajadora = 1) => uno(ctx, uid,
 // Orden definitivo: coordinación → contrato 2 → vínculo → permisos
 async function aplicar(ctx) {
   await ctx.db.exec(MIGRACION);
-  if (ctx.completo) { await ctx.db.exec(fs.readFileSync(VINCULO_SQL, 'utf8')); await ctx.db.exec(fs.readFileSync(PERMISOS_SQL, 'utf8')); }
+  if (ctx.completo) { await ctx.db.exec(fs.readFileSync(VINCULO_SQL, 'utf8')); await ctx.db.exec(fs.readFileSync(PERMISOS_SQL, 'utf8')); await vincular(ctx); }
+}
+// W2: el salón vincula cada ficha (por su identidad) con la cuenta; el email por sí solo no da acceso
+async function vincular(ctx, pares = [[1, 'ana@equipo.ejemplo.test'], [2, 'bea@equipo.ejemplo.test']]) {
+  for (const [id, email] of pares) {
+    const r = await uno(ctx, SALON, 'select public.equipo_vincular($1, $2)', [id, email]);
+    assert.equal(r.ok, true, 'equipo_vincular ' + email + ': ' + r.error);
+  }
 }
 const cambios = async ctx => (await ctx.db.query('select * from public.cambios order by creado, id')).rows;
 const operaciones = (ctx, uid) => uno(ctx, uid, 'select public.equipo_operaciones(14)');
@@ -306,9 +320,10 @@ for (const completo of [false, true]) {
   test('Historial: ventana de días acotada, máximo 50 y nada fuera de plazo' + nombre, { skip: omitirEste }, async () => {
     const ctx = await preparar({ completo });
     await aplicar(ctx);
-    await ctx.db.exec(`insert into public.cambios (autor_id, autor_nombre, tipo, fecha, horas, creado)
-      select 1, 'Ana', 'crear', '${FECHA}', array['11:00'::time], now() - (g || ' hours')::interval from generate_series(1, 60) g;
-      insert into public.cambios (autor_id, autor_nombre, tipo, fecha, horas, creado) values (1, 'Ana', 'crear', '${FECHA}', array['11:00'::time], now() - interval '40 days');`);
+    // Operaciones de Ana posteriores a la migración (con su identidad permanente, como las rellena el disparador)
+    await ctx.db.exec(`insert into public.cambios (autor_id, autor_nombre, tipo, fecha, horas, creado, autor_uid)
+      select 1, 'Ana', 'crear', '${FECHA}', array['11:00'::time], now() - (g || ' hours')::interval, '${UID_ANA}' from generate_series(1, 60) g;
+      insert into public.cambios (autor_id, autor_nombre, tipo, fecha, horas, creado, autor_uid) values (1, 'Ana', 'crear', '${FECHA}', array['11:00'::time], now() - interval '40 days', '${UID_ANA}');`);
     assert.equal((await uno(ctx, ANA, 'select public.equipo_operaciones(31)')).length, 50);
     assert.equal((await uno(ctx, ANA, 'select public.equipo_operaciones(0)')).length, 23, 'p_dias < 1 se trata como 1 día');
     assert.equal((await uno(ctx, ANA, 'select public.equipo_operaciones(null)')).length, 50);
@@ -374,7 +389,12 @@ for (const completo of [false, true]) {
     await aplicar(ctx);
     const nuevas = ['cambio_conservado(cambios)', 'interpretar_resultado(cambios)', 'cambios_estado_sync()', 'equipo_solicitud_previa(uuid,text,integer)',
       'equipo_crear(integer,date,time without time zone,integer[],integer,text,text,text,text,uuid)', 'equipo_mover(integer,integer,date,time without time zone,uuid)',
-      'equipo_cancelar(integer,text,uuid)', 'equipo_operaciones(integer)', 'agenda_equipo(date,date)'];
+      'equipo_cancelar(integer,text,uuid)', 'equipo_operaciones(integer)', 'agenda_equipo(date,date)',
+      'equipo_mi_identidad()', 'equipo_cita_vista(integer,uuid)',
+      'equipo_mover(integer,integer,date,time without time zone,uuid,uuid)', 'equipo_cancelar(integer,text,uuid,uuid)'];
+    // D4 (dependencia del escritorio): permisos.sql de ec957ff aún no lista las firmas con p_cita_uid y las deja sin
+    // permiso al ejecutarse después. Se comprueba tal cual para que no pase inadvertido.
+    const protegidas = ['equipo_mover(integer,integer,date,time without time zone,uuid,uuid)', 'equipo_cancelar(integer,text,uuid,uuid)'];
     const filas = (await ctx.db.query(`select p.oid::regprocedure::text as f, p.proconfig,
         has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('anon', p.oid, 'execute') as anon
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'`)).rows;
@@ -384,7 +404,8 @@ for (const completo of [false, true]) {
       assert.ok(r, f);
       assert.deepEqual(r.proconfig, ['search_path=""'], f);
       assert.equal(r.anon, false, f + ' anon');
-      assert.equal(r.auth, publicas.some(p => f.startsWith(p)), f + ' authenticated');
+      const esperado = protegidas.includes(f) ? !completo : publicas.some(p => f.startsWith(p));
+      assert.equal(r.auth, esperado, f + ' authenticated');
     }
     const previa = filas.find(x => x.f === 'agenda_equipo_previa(date,date)');
     assert.equal(previa.auth || previa.anon, false, 'la versión anterior solo se usa por dentro');
@@ -491,7 +512,156 @@ for (const completo of [false, true]) {
     await assert.rejects(() => operaciones(ctx, NADIE), /.+/, 'un usuario sin vínculo no ve nada');
     await assert.rejects(() => como(ctx, ANA, 'select * from public.personal_usuarios'), /permission denied|permiso/);
   });
+
+  // ── Integración con la identidad permanente del escritorio (ec957ff) ──
+  const moverP = (ctx, uid, citaId, hora, s, citaUid) => uno(ctx, uid, `select public.equipo_mover(p_cita_id => ${citaId}, p_trabajadora_id => 1,
+    p_fecha => '${FECHA}'::date, p_hora => '${hora}'::time, p_solicitud => '${s}'::uuid, p_cita_uid => ${citaUid ? `'${citaUid}'` : 'null'}::uuid)`);
+  const cancelarP = (ctx, uid, citaId, s, citaUid) => uno(ctx, uid, `select public.equipo_cancelar(p_cita_id => ${citaId}, p_motivo => '',
+    p_solicitud => '${s}'::uuid, p_cita_uid => ${citaUid ? `'${citaUid}'` : 'null'}::uuid)`);
+  // Copia restaurada en el salón: la cita que el móvil vio como 500 (uidCita(500)) pasa a ser la 900, y el número 500
+  // lo ocupa OTRA cita (otra identidad y otra clienta)
+  // Con permisos.sql de ec957ff las firmas protegidas quedan sin permiso (D4). En el escenario completo se simula la
+  // corrección pendiente del escritorio (añadirlas a su lista) para probar la protección con vínculo y permisos.
+  const concederD4 = async ctx => { if (ctx.completo) await ctx.db.exec(`grant execute on function public.equipo_mover(integer, integer, date, time, uuid, uuid),
+    public.equipo_cancelar(integer, text, uuid, uuid) to authenticated`); };
+  const renumerar = ctx => publicar(ctx, { citas: [cita(900, 1, '10:00', { uid: uidCita(500), cliente_nombre: 'Clienta500' }),
+                                                 cita(500, 1, '16:00', { uid: uidCita(777), cliente_nombre: 'OtraClienta' })] });
+
+  test('W1/W6: agenda_equipo expone cita_uid y el servidor (no la web) rellena cambios.cita_uid' + nombre, { skip: omitirEste }, async () => {
+    const ctx = await preparar({ completo });
+    await aplicar(ctx);
+    const d = await uno(ctx, ANA, `select public.agenda_equipo('${FECHA}'::date, '${FECHA}'::date)`);
+    const c = d.citas.find(x => x.cita_id === 500);
+    assert.equal(c.cita_uid, uidCita(500));
+    assert.equal(d.protege_cita, !completo, 'con permisos.sql de ec957ff las firmas protegidas quedan sin permiso (D4)');
+    assert.ok(!/insert\s+into\s+public\.personal_usuarios|update\s+public\.personal_usuarios|cita_uid\s*:=|set\s+cita_uid/i.test(MIGRACION), 'la migración no escribe identidades del escritorio');
+    if (!completo) {
+      assert.equal((await moverP(ctx, ANA, 500, '12:00', crypto.randomUUID(), uidCita(500))).ok, true);
+      const [m] = await cambios(ctx);
+      assert.equal(m.cita_uid, uidCita(500), 'lo rellena cambios_identidad_cita');
+      assert.equal(m.autor_uid, UID_ANA); assert.equal(m.autor_cuenta, ANA);
+    }
+  });
+
+  test('Agenda desactualizada tras restaurar y renumerar: mover/cancelar con el número viejo no tocan otra cita' + nombre, { skip: omitirEste }, async () => {
+    const ctx = await preparar({ completo });
+    await aplicar(ctx); await concederD4(ctx);
+    const vista = (await uno(ctx, ANA, `select public.agenda_equipo('${FECHA}'::date, '${FECHA}'::date)`)).citas.find(x => x.cita_id === 500);
+    await renumerar(ctx);   // el móvil sigue mostrando la agenda anterior
+    const m = await moverP(ctx, ANA, vista.cita_id, '12:00', crypto.randomUUID(), vista.cita_uid);
+    assert.equal(m.ok, false); assert.equal(m.codigo, 'cita_cambiada');
+    const c = await cancelarP(ctx, ANA, vista.cita_id, crypto.randomUUID(), vista.cita_uid);
+    assert.equal(c.ok, false); assert.equal(c.codigo, 'cita_cambiada');
+    assert.equal((await cambios(ctx)).length, 0, 'ningún cambio sobre la cita que ahora ocupa el número 500');
+    // Agenda cargada antes de que el salón publicara identidades (sin cita_uid): tampoco se arriesga
+    assert.equal((await moverP(ctx, ANA, 500, '12:00', crypto.randomUUID(), null)).codigo, 'cita_cambiada');
+    // Con la agenda actualizada, la misma cita (ahora 900) se mueve bien y conserva su identidad
+    assert.equal((await moverP(ctx, ANA, 900, '12:00', crypto.randomUUID(), uidCita(500))).ok, true);
+    const [x] = await cambios(ctx);
+    assert.deepEqual([x.cita_id, x.cita_uid], [900, uidCita(500)]);
+  });
+
+  test('Reintento con la misma solicitud después de una renumeración: repetida, no «cita cambiada» ni duplicado' + nombre, { skip: omitirEste }, async () => {
+    const ctx = await preparar({ completo });
+    await aplicar(ctx); await concederD4(ctx);
+    const s = crypto.randomUUID();
+    assert.equal((await moverP(ctx, ANA, 500, '12:00', s, uidCita(500))).ok, true);
+    await renumerar(ctx);
+    assert.equal((await moverP(ctx, ANA, 500, '12:00', s, uidCita(500))).repetida, true);
+    assert.equal((await moverP(ctx, ANA, 500, '12:00', s, uidCita(777))).codigo, 'solicitud_distinta');
+    assert.equal((await cambios(ctx)).length, 1);
+  });
+
+  test('W3: «No se ha podido comprobar la cita en el salón…» es conflicto (ni sincronizada ni rechazada)' + nombre, { skip: omitirEste }, async () => {
+    const ctx = await preparar({ completo });
+    await aplicar(ctx);
+    for (const sql of [`select public.equipo_mover(p_cita_id => 500, p_trabajadora_id => 1, p_fecha => '${FECHA}'::date, p_hora => '12:00'::time, p_solicitud => '${crypto.randomUUID()}'::uuid)`,
+                       `select public.equipo_cancelar(p_cita_id => 500, p_motivo => '', p_solicitud => '${crypto.randomUUID()}'::uuid)`])
+      await uno(ctx, ANA, sql);
+    const msg = 'No se ha podido comprobar la cita en el salón: no se ha cambiado nada y el salón lo revisará.';
+    await publicar(ctx, { citas: [cita(500, 1, '10:00')], aplicados: (await cambios(ctx)).map(c => ({ id: c.id, resultado: JSON.stringify({ v: 2, estado: 'conflicto', mensaje: msg }) })) });
+    const ops = await operaciones(ctx, ANA);
+    assert.equal(ops.length, 2);
+    for (const o of ops) assert.deepEqual([o.estado, o.conservada, o.rechazado, o.mensaje, o.revisar], ['conflicto', true, false, msg, true]);
+  });
+
+  if (completo) test('Historial con números reutilizados: la nueva ficha con el número de Ana no ve nada; Ana conserva lo suyo' + nombre, { skip: omitirEste }, async () => {
+    const ctx = await preparar({ completo });
+    // Operaciones antiguas (antes de la migración): sin autoría segura
+    await ctx.db.exec(`insert into public.cambios (autor_id, autor_nombre, tipo, fecha, horas) values (1, 'Ana', 'crear', '${FECHA}', array['09:00'::time])`);
+    await aplicar(ctx);
+    await crear(ctx, ANA, '11:00', crypto.randomUUID());
+    await crear(ctx, BEA, '12:00', crypto.randomUUID(), 2);
+    // El salón renumera: Ana pasa a ser la ficha 3 y el número 1 es Carla (otra identidad, MISMO nombre «Ana» para probar
+    // que el nombre no concede nada)
+    await publicar(ctx, { citas: [cita(500, 3, '10:00')], personal: [
+      { id: 3, uid: UID_ANA, nombre: 'Ana', email: 'ana@equipo.ejemplo.test' }, { id: 2, uid: UID_BEA, nombre: 'Bea', email: 'bea@equipo.ejemplo.test' },
+      { id: 1, uid: UID_CARLA, nombre: 'Ana', email: 'carla@equipo.ejemplo.test' }] });
+    await assert.rejects(() => operaciones(ctx, CARLA), /.+/, 'Carla aún sin vincular: ningún acceso por número, nombre ni email');
+    assert.deepEqual((await operaciones(ctx, ANA)).map(o => o.hora), ['11:00'], 'Ana conserva su historial con el número nuevo');
+    assert.deepEqual((await operaciones(ctx, BEA)).map(o => o.hora), ['12:00']);
+    const salon = await operaciones(ctx, SALON);
+    assert.ok(salon.some(o => o.hora === '09:00'), 'la operación antigua ambigua solo la ve el salón');
+    assert.ok(!(await operaciones(ctx, ANA)).some(o => o.hora === '09:00'), 'ni siquiera a Ana se le atribuye lo ambiguo');
+    // Nueva operación de Ana con su número nuevo: misma identidad
+    await crear(ctx, ANA, '13:00', crypto.randomUUID(), 3);
+    assert.deepEqual((await operaciones(ctx, ANA)).map(o => o.hora).sort(), ['11:00', '13:00']);
+    await vincular(ctx, [[1, 'carla@equipo.ejemplo.test']]);
+    assert.deepEqual(await operaciones(ctx, CARLA), [], 'el número reutilizado no hereda nada, ni con el mismo nombre');
+  });
+
+  if (completo) test('D5 (escritorio): vincular la ficha que reutiliza un número no debe quitar el acceso a quien lo tenía antes' + nombre,
+    { skip: omitirEste, todo: 'equipo_vincular/equipo_desvincular de ec957ff borran vínculos por trabajadora_id (número al vincular); tras renumerar afectan a otra persona' }, async () => {
+    const ctx = await preparar({ completo });
+    await aplicar(ctx);
+    await crear(ctx, ANA, '11:00', crypto.randomUUID());
+    await publicar(ctx, { citas: [cita(500, 3, '10:00')], personal: [
+      { id: 3, uid: UID_ANA, nombre: 'Ana', email: 'ana@equipo.ejemplo.test' }, { id: 2, uid: UID_BEA, nombre: 'Bea', email: 'bea@equipo.ejemplo.test' },
+      { id: 1, uid: UID_CARLA, nombre: 'Carla', email: 'carla@equipo.ejemplo.test' }] });
+    await vincular(ctx, [[1, 'carla@equipo.ejemplo.test']]);
+    assert.deepEqual((await operaciones(ctx, ANA)).map(o => o.hora), ['11:00'], 'Ana sigue vinculada a su identidad');
+  });
+
+  if (completo) test('Email o nombre coincidentes no dan acceso; desvincular retira el historial y volver a vincular lo devuelve' + nombre, { skip: omitirEste }, async () => {
+    const ctx = await preparar({ completo });
+    await aplicar(ctx);
+    await crear(ctx, ANA, '11:00', crypto.randomUUID());
+    await ctx.db.exec(`update auth.users set email = 'ana@equipo.ejemplo.test' where id = '${NADIE}'`);   // mismo email que la ficha
+    await assert.rejects(() => operaciones(ctx, NADIE), /.+/, 'sin vínculo no hay acceso aunque el email coincida');
+    assert.equal((await uno(ctx, SALON, 'select public.equipo_desvincular(1)')).ok, true);
+    await assert.rejects(() => operaciones(ctx, ANA), /.+/, 'desvinculada: sin acceso');
+    await ctx.db.exec(`update auth.users set email = 'nadie@ejemplo.test' where id = '${NADIE}'`);
+    await vincular(ctx, [[1, 'ana@equipo.ejemplo.test']]);
+    assert.deepEqual((await operaciones(ctx, ANA)).map(o => o.hora), ['11:00'], 'al volver a vincular recupera su historial');
+  });
+
+  if (!completo) test('Operaciones hechas antes de vinculo-trabajadoras.sql siguen siendo de su autora después' + nombre, { skip: omitirEste || (!VINCULO_SQL || !PERMISOS_SQL ? 'Faltan VINCULO_SQL o PERMISOS_SQL' : false) }, async () => {
+    const ctx = await preparar({ completo });
+    await aplicar(ctx);   // contrato 2 sin vínculo todavía (W5)
+    await crear(ctx, ANA, '11:00', crypto.randomUUID());
+    const [c] = await cambios(ctx);
+    assert.deepEqual([c.autor_uid, c.autor_cuenta], [UID_ANA, ANA]);
+    await ctx.db.exec(fs.readFileSync(VINCULO_SQL, 'utf8'));
+    await ctx.db.exec(fs.readFileSync(PERMISOS_SQL, 'utf8'));
+    await vincular(ctx);
+    assert.deepEqual((await operaciones(ctx, ANA)).map(o => o.hora), ['11:00']);
+    assert.deepEqual(await operaciones(ctx, BEA), []);
+  });
 }
+
+test('Con una coordinación anterior sin identidades (uid / cita_uid) la migración se detiene y no cambia nada',
+  { skip: omitir || (!process.env.COORDINACION_ANTERIOR_SQL ? 'Falta COORDINACION_ANTERIOR_SQL' : false) }, async () => {
+  const { PGlite } = await import(pathToFileURL(PGLITE_MODULE).href);
+  const db = new PGlite();
+  await db.exec(`create role anon nologin; create role authenticated nologin; create role supabase_auth_admin nologin; create schema auth;
+    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
+    create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;`);
+  await db.exec(fs.readFileSync(ESQUEMA_SQL, 'utf8'));
+  await db.exec(fs.readFileSync(process.env.COORDINACION_ANTERIOR_SQL, 'utf8'));
+  await assert.rejects(() => db.exec(MIGRACION), /dependencias obligatorias/);
+  await db.exec('rollback');
+  assert.equal((await db.query(`select to_regprocedure('public.equipo_operaciones(integer)') is null as x`)).rows[0].x, true);
+});
 
 test('Sin coordinacion-agendas.sql la migración se detiene con error y no cambia nada', { skip: omitir }, async () => {
   const ctx = await preparar({ coordinacion: false });

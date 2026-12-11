@@ -12,7 +12,8 @@
 --
 --  Qué NO hace (a propósito):
 --   · No borra datos: citas, reservas, cambios pendientes, resultados, ni las columnas solicitud,
---     estado_sync y mensaje_sync (solo dejan de actualizarse). Tampoco borra el respaldo.
+--     estado_sync, mensaje_sync, autor_uid y autor_cuenta (solo dejan de actualizarse). Tampoco borra el respaldo.
+--   · No toca personal_usuarios, personal.uid, agenda.uid ni cambios.cita_uid (son del escritorio).
 --   · No toca las funciones del escritorio (coordinación, vínculo, permisos) ni las de las reservas públicas.
 --
 --  Compatibilidad tras revertir: móvil de main y de la PR #12 (sin p_solicitud) y escritorio con o sin
@@ -52,6 +53,9 @@ end $$;
 
 drop trigger if exists cambios_estado_sync on public.cambios;
 drop function if exists public.cambios_estado_sync();
+drop function if exists public.equipo_mover(integer, integer, date, time, uuid, uuid);
+drop function if exists public.equipo_cancelar(integer, text, uuid, uuid);
+drop function if exists public.equipo_cita_vista(integer, uuid);
 drop function if exists public.equipo_crear(integer, date, time, integer[], integer, text, text, text, text, uuid);
 drop function if exists public.equipo_mover(integer, integer, date, time, uuid);
 drop function if exists public.equipo_cancelar(integer, text, uuid);
@@ -60,6 +64,7 @@ drop function if exists public.equipo_solicitud_previa(uuid, text, integer);
 drop function if exists public.interpretar_resultado(public.cambios);
 drop function if exists public.cambio_conservado(public.cambios);
 drop function if exists public.agenda_equipo_previa(date, date);
+drop function if exists public.equipo_mi_identidad();
 
 notify pgrst, 'reload schema';
 

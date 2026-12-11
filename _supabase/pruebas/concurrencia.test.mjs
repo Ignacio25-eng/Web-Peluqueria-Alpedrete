@@ -19,7 +19,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 const MIGRACION = fs.readFileSync(path.join(aqui, '..', '2026-12-11-equipo-contrato-sincronizacion.sql'), 'utf8');
 const REVERTIR = fs.readFileSync(path.join(aqui, '..', '2026-12-11-equipo-contrato-sincronizacion-revertir.sql'), 'utf8');
-const { EMBEDDED_PG_MODULE, PG_MODULE, ESQUEMA_SQL, COORDINACION_SQL } = process.env;
+const { EMBEDDED_PG_MODULE, PG_MODULE, ESQUEMA_SQL, COORDINACION_SQL, SIMULAR_PRODUCCION_SQL } = process.env;
+// Identidades permanentes (W2): fichas y citas con uid estable
+const UID_ANA = 'aaaaaaaa-1111-4000-8000-000000000001', UID_BEA = 'bbbbbbbb-2222-4000-8000-000000000002';
+const uidCita = id => '00000000-0000-4000-9000-' + String(id).padStart(12, '0');
 const omitir = !EMBEDDED_PG_MODULE || !PG_MODULE || !ESQUEMA_SQL || !COORDINACION_SQL ? 'Faltan EMBEDDED_PG_MODULE, PG_MODULE, ESQUEMA_SQL o COORDINACION_SQL: pruebas de concurrencia omitidas' : false;
 
 const SALON = '00000000-0000-4000-8000-000000000001';
@@ -70,6 +73,7 @@ async function baseNueva({ coordinacion = true, migrar = true } = {}) {
     grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;
     insert into auth.users values ('${SALON}','salon@ejemplo.test',now()),('${ANA}','ana@equipo.ejemplo.test',now()),('${BEA}','bea@equipo.ejemplo.test',now());`);
   await db.query(fs.readFileSync(ESQUEMA_SQL, 'utf8'));
+  if (SIMULAR_PRODUCCION_SQL) await db.query(fs.readFileSync(SIMULAR_PRODUCCION_SQL, 'utf8'));
   if (coordinacion) await db.query(fs.readFileSync(COORDINACION_SQL, 'utf8'));
   const avisos = [];
   db.on('notice', a => avisos.push(a.message));
@@ -80,13 +84,13 @@ async function baseNueva({ coordinacion = true, migrar = true } = {}) {
     insert into public.servicios_equipo (id, nombre, seccion, duracion, orden) values (1, 'Corte ficticio', 'Peluquería', 30, 1);`);
   const ctx = { nombre, db, generacion: 0, avisos };
   ctx.como = uid => conectar(nombre, uid);
-  await publicar(ctx, [{ id: 500, trabajadora_id: 1, fecha: FECHA, horas: ['10:00'], servicio_ids: [1], servicios: 'Corte ficticio', cliente_nombre: 'Clienta', estado: 'pendiente' }]);
+  await publicar(ctx, [{ id: 500, trabajadora_id: 1, fecha: FECHA, horas: ['10:00'], servicio_ids: [1], servicios: 'Corte ficticio', cliente_nombre: 'Clienta', estado: 'pendiente', uid: uidCita(500) }]);
   return ctx;
 }
 async function publicar(ctx, citas, aplicados = []) {
   const s = await ctx.como(SALON);
   await s.query('select public.publicar_agenda($1::jsonb)', [JSON.stringify({ instancia: 'pruebas', generacion: String(++ctx.generacion),
-    personal: [{ id: 1, nombre: 'Ana', email: 'ana@equipo.ejemplo.test' }, { id: 2, nombre: 'Bea', email: 'bea@equipo.ejemplo.test' }], citas, aplicados })]);
+    personal: [{ id: 1, uid: UID_ANA, nombre: 'Ana', email: 'ana@equipo.ejemplo.test' }, { id: 2, uid: UID_BEA, nombre: 'Bea', email: 'bea@equipo.ejemplo.test' }], citas, aplicados })]);
   await s.end();
 }
 const CREAR = `select public.equipo_crear(p_trabajadora_id => $1, p_fecha => $2::date, p_hora => $3::time, p_servicio_ids => array[1],
@@ -98,7 +102,7 @@ const sigueEsperando = async (p, ms = 400) => (await Promise.race([p.then(() => 
 
 test('Sin coordinacion-agendas.sql la migración se detiene y no deja nada a medias (PostgreSQL real)', { skip: omitir }, async () => {
   const ctx = await baseNueva({ coordinacion: false, migrar: false });
-  await assert.rejects(ctx.db.query(MIGRACION), e => /dependencias obligatorias/.test(e.message) && /781342|motivo_ocupado/.test(e.detail));
+  await assert.rejects(ctx.db.query(MIGRACION), e => /dependencias obligatorias/.test(e.message) && /cambios\.cita_uid/.test(e.detail) && /personal\.uid/.test(e.detail));
   await ctx.db.query('rollback');
   const r = (await ctx.db.query(`select (select count(*) from information_schema.columns where table_name = 'cambios' and column_name = 'solicitud')::int as col,
     to_regprocedure('public.equipo_operaciones(integer)') is null as sin_historial`)).rows[0];
@@ -195,7 +199,7 @@ test('Sin coordinacion-agendas.sql la migración se detiene y no deja nada a med
     const ctx = await baseNueva({ coordinacion });
     const moviles = await Promise.all([ANA, ANA, BEA, BEA].map(u => ctx.como(u)));
     const trabajos = moviles.map((c, i) => crear(c, ['11:00', '12:00', '13:00', '14:00'][i], uuid(), i < 2 ? 1 : 2));
-    for (let i = 0; i < 4; i++) trabajos.push(publicar(ctx, [{ id: 500, trabajadora_id: 1, fecha: FECHA, horas: ['10:00'], servicio_ids: [1], servicios: 'Corte ficticio', cliente_nombre: 'Clienta', estado: 'pendiente' }]));
+    for (let i = 0; i < 4; i++) trabajos.push(publicar(ctx, [{ id: 500, trabajadora_id: 1, fecha: FECHA, horas: ['10:00'], servicio_ids: [1], servicios: 'Corte ficticio', cliente_nombre: 'Clienta', estado: 'pendiente', uid: uidCita(500) }]));
     const res = await conLimite(Promise.allSettled(trabajos), 20000, 'carrera escritorio/móvil');
     const fallidos = res.filter(x => x.status === 'rejected');
     // Con coordinacion-agendas.sql, una publicación con generación vieja puede rechazarse (409): es lo esperado
@@ -210,6 +214,27 @@ test('Sin coordinacion-agendas.sql la migración se detiene y no deja nada a med
     const final = await cambios(ctx);
     assert.equal(final.filter(c => c.estado_sync === 'rechazada').length, 4);
     assert.equal(final.filter(c => !c.aplicado).length, 1);
+  });
+
+  test('Renumeración del salón y movimiento con la agenda vieja a la vez: nunca se toca otra cita', { skip }, async () => {
+    const ctx = await baseNueva({ coordinacion });
+    const MOVER = `select public.equipo_mover(p_cita_id => 500, p_trabajadora_id => 1, p_fecha => $1::date, p_hora => '12:00'::time,
+      p_solicitud => $2::uuid, p_cita_uid => $3::uuid) as r`;
+    for (let i = 0; i < 6; i++) {
+      const moviles = await Promise.all([ANA, ANA, BEA].map(u => ctx.como(u)));
+      const otra = 'eeeeeeee-0000-4000-8000-' + String(i).padStart(12, '0');
+      const res = await conLimite(Promise.allSettled([
+        ...moviles.map(c => c.query(MOVER, [FECHA, uuid(), uidCita(500)]).then(x => x.rows[0].r)),
+        // el salón publica: la cita vista pasa a 900 y el 500 es otra cita
+        publicar(ctx, [{ id: 900, uid: uidCita(500), trabajadora_id: 1, fecha: FECHA, horas: ['10:00'], servicio_ids: [1], servicios: 'Corte ficticio', cliente_nombre: 'Clienta', estado: 'pendiente' },
+                       { id: 500, uid: otra, trabajadora_id: 1, fecha: FECHA, horas: ['16:00'], servicio_ids: [1], servicios: 'Corte ficticio', cliente_nombre: 'Otra', estado: 'pendiente' }]),
+      ]), 20000, 'renumerar y mover');
+      assert.ok(res.every(x => x.status === 'fulfilled'), res.filter(x => x.status === 'rejected').map(x => x.reason?.message).join(' | '));
+      for (const c of await cambios(ctx)) assert.equal(c.cita_uid, uidCita(500), 'ningún cambio queda ligado a la otra cita');
+      // vuelve al estado inicial para la siguiente vuelta
+      await publicar(ctx, [{ id: 500, trabajadora_id: 1, fecha: FECHA, horas: ['10:00'], servicio_ids: [1], servicios: 'Corte ficticio', cliente_nombre: 'Clienta', estado: 'pendiente', uid: uidCita(500) }],
+        (await cambios(ctx)).map(c => ({ id: c.id, resultado: '' })));
+    }
   });
 
   test('Historial aislado aunque las dos trabajadoras consulten y escriban a la vez' + nombre, { skip }, async () => {
