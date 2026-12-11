@@ -79,6 +79,37 @@ Alcance: `equipo/` (móvil de las trabajadoras), las funciones de Supabase que u
 - Recomendaciones en el panel de Auth: JWT de 1 hora o menos y rotación de refresco activada.
 - No hay alternativa gratuita mejor sin un servidor intermedio.
 
+## Integración con la identidad permanente (escritorio ec957ff, 11/12/2026)
+
+| Corrección | Detalle |
+|---|---|
+| Dependencias | Exige `personal.uid`, `agenda.uid`, `cambios.cita_uid` y el disparador `cambios_identidad_cita`. Con la coordinación anterior (`2bd83f1`) se detiene (probado) |
+| Autoría del historial | `cambios.autor_uid` (identidad de la ficha, tomada del vínculo de la cuenta) y `cambios.autor_cuenta`. Nunca el número. Lo anterior a la migración solo lo ve el salón |
+| Agenda desactualizada | Firmas con `p_cita_uid` que comprueban la identidad con el bloqueo global; `cita_cambiada` si el número ya es otra cita. Reintentos idempotentes también tras renumerar |
+| Móvil | Envía `cita_uid` si `protege_cita`; bloquea y recarga con `cita_cambiada`; avisos vistos por cuenta de Auth (W4) |
+| Prueba corregida | La prueba de `salir()` buscaba `\n}\n` en un archivo CRLF y comprobaba el archivo entero; ahora localiza la función |
+
+Dependencias del escritorio: **D4**, añadir las dos firmas protegidas a `permisos.sql`; **D5**, `equipo_vincular`/`equipo_desvincular` borran por número. Detalle en `NOTAS-COORDINACION-ESCRITORIO.md`.
+
+## Pruebas (integración ec957ff, 11/12/2026)
+
+| Batería | Resultado | Entorno |
+|---|---|---|
+| `equipo/tests/check.cjs` | 52 superadas | Node 26 |
+| `equipo/tests/navegador.cjs` | 3 superadas | jsdom 26 |
+| `contrato-sincronizacion.test.mjs` | 59 superadas y 2 `todo` (email sin vínculo; D5) | PGlite 0.3.14 con los archivos de `ec957ff`, dos escenarios |
+| `concurrencia.test.mjs` | 12 superadas | PostgreSQL 17.5 local, varias conexiones |
+| `propuesta-clientas.test.mjs` | 2 superadas (P2 aparcada) | PGlite |
+| CSP en Edge sin interfaz | Script ejecutado, 0 violaciones | Edge |
+
+Total: 130 pruebas, 128 superadas, 0 fallidas, 0 omitidas y 2 `todo`.
+
+**No probado** (no se da por superado):
+- Supabase real y producción.
+- Safari e iOS.
+- La instalación y actualización del service worker en un dispositivo.
+- iPhone y Android físicos.
+- El escritorio real (C#/SQLite) aplicando `cita_uid`. Lo prueba su propia batería, no esta.
 ## Pruebas (tercera revisión, 11/12/2026)
 
 | Batería | Resultado | Entorno |

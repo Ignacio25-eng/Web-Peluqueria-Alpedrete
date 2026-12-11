@@ -51,13 +51,27 @@ Esto funciona con el `publicar_agenda` actual **y** con el de `coordinacion-agen
 - `cambios.solicitud` tiene un índice único. El escritorio puede ignorar la columna.
 - El móvil usa las firmas nuevas solo si `agenda_equipo` devuelve `"contrato": 2`. Contra un servidor sin migrar sigue usando las firmas antiguas.
 
+### Identidad de la cita (agenda desactualizada)
+- `agenda_equipo` devuelve `cita_uid` en cada cita de la agenda y `protege_cita`, que indica si están disponibles las firmas protegidas.
+- Con `protege_cita`, el móvil usa `equipo_mover(…, p_solicitud, p_cita_uid)` y `equipo_cancelar(…, p_solicitud, p_cita_uid)`.
+- Si el número ya no corresponde a esa cita (copia restaurada, renumeración), el resultado es `{"ok":false,"codigo":"cita_cambiada"}`: no se toca nada y el móvil bloquea el formulario y recarga la agenda.
+- `p_cita_uid` nulo solo se acepta si la cita tampoco tiene identidad.
+
 ## 4. Historial y permisos
+
+**Autoría.** Nunca por número, nombre ni email:
+- `cambios.autor_uid` guarda la identidad permanente de la ficha, tomada del vínculo de la cuenta.
+- `cambios.autor_cuenta` guarda el usuario de Auth.
+- Una trabajadora ve sus operaciones por `autor_uid`. Las hechas antes de tener identidad las ve por su cuenta.
+- Las anteriores a la migración no tienen autoría segura y solo las ve el salón.
+- Un número reutilizado no hereda nada.
+- Ana conserva su historial si cambia de número y lo recupera si el salón la desvincula y la vuelve a vincular.
 
 `equipo_operaciones(p_dias)` (de 1 a 31 días, 14 por defecto; como mucho 50 filas) y `agenda_equipo(...).resultados`:
 
 | Usuario | Ve | No ve |
 |---|---|---|
-| **Trabajadora** (`mi_trabajadora()`: por `auth.users.id` con `vinculo-trabajadoras.sql`; por email sin él) | Solo los cambios con `autor_id` = su trabajadora: tipo, fechas, hora, nombre de pila de la clienta, estado, nota del salón y si necesita revisión. | Cambios de otras trabajadoras, del salón, de las clientas y del escritorio. Teléfonos, apellidos y textos técnicos. |
+| **Trabajadora** (identidad de su ficha vinculada a su cuenta; antes de `vinculo-trabajadoras.sql`, la ficha de `mi_trabajadora()` por email) | Solo los cambios con `autor_id` = su trabajadora: tipo, fechas, hora, nombre de pila de la clienta, estado, nota del salón y si necesita revisión. | Cambios de otras trabajadoras, del salón, de las clientas y del escritorio. Teléfonos, apellidos y textos técnicos. |
 | **Administrador del salón** (`salon_usuarios`) | Todos los cambios del móvil y de los enlaces de las clientas, con el nombre del autor. Además conserva su acceso completo a las tablas desde la app de escritorio (políticas `salon_todo`). | Las reservas que hace el propio escritorio (`autor_nombre = 'Escritorio'`): esas se gestionan en el escritorio. |
 | Sin acceso o anónimo | Nada: `equipo_autor()` lanza `42501` y `anon` no tiene permiso de ejecución. | — |
 
@@ -95,6 +109,13 @@ node --test equipo/tests/navegador.cjs
 
 El escenario «completo» usa `pruebas/simulacion-produccion.sql`, una `agenda_equipo` **sintética** que imita la de producción (resultados propios y `search_path` reforzado). No es la definición real: producción no se ha leído.
 
-La única prueba `todo` documenta un riesgo conocido: sin `vinculo-trabajadoras.sql`, la identidad sigue al email. La misma prueba pasa en el escenario con vínculo. Se ejecuta, pero no cuenta como superada.
+Variables para los archivos del escritorio (`ec957ff`, solo lectura):
+- `ESQUEMA_SQL` = `esquema.sql` de `main`.
+- `SIMULAR_PRODUCCION_SQL` = `pruebas/supabase-local/simular-produccion.sql`.
+- `COORDINACION_ANTERIOR_SQL` = la coordinación de `2bd83f1`, para comprobar que se rechaza.
+
+Hay dos pruebas `todo`, que se ejecutan pero no cuentan como superadas:
+1. Sin `vinculo-trabajadoras.sql`, la identidad sigue al email.
+2. D5 del escritorio: vincular la ficha que reutiliza un número quita el acceso a la persona que se vinculó antes con ese número.
 
 Sin las variables, esas pruebas se **omiten**: no se dan por superadas.

@@ -7,10 +7,10 @@ Para la propietaria y para quien despliegue el escritorio. Nada de esto se ha ej
 | # | Archivo | Repositorio | Notas |
 |---|---|---|---|
 | 0 | Migraciones ya aplicadas en producción (`agenda_equipo_resultados_propios`, `fix_pending_booking_occupancy`, `serialize_booking_limits_and_confirmation_requests`, `split_public_catalog_rls_by_operation`, `harden_helper_function_search_paths_and_rls_performance`) | — | No se repiten ni se tocan |
-| 1 | `coordinacion-agendas.sql` | Escritorio | **Obligatoria.** Sin ella, el contrato 2 se detiene con error |
+| 1 | `coordinacion-agendas.sql` (escritorio `ec957ff` o posterior, con `uid`/`cita_uid`) | Escritorio | **Obligatoria.** Sin ella, o con una versión sin identidades, el contrato 2 se detiene con un error |
 | 2 | `_supabase/2026-12-11-equipo-contrato-sincronizacion.sql` | Web | Una transacción. Se puede repetir |
-| 3 | `vinculo-trabajadoras.sql` | Escritorio | Identidad por `auth.users.id` (el historial la usa a través de `mi_trabajadora()`) |
-| 4 | `permisos.sql` | Escritorio | Ya conoce las firmas del contrato 2: no hace falta repetir ningún `grant` a mano |
+| 3 | `vinculo-trabajadoras.sql` | Escritorio | Vínculo de la cuenta de Auth con la identidad permanente de la ficha. Después, el salón vincula con `equipo_vincular` |
+| 4 | `permisos.sql` | Escritorio | Siempre el último. ⚠ **D4:** debe incluir las dos firmas con `p_cita_uid`. Si no, la protección ante agendas desactualizadas queda inactiva (`protege_cita: false`) |
 
 ⚠ **Dependencia pendiente del escritorio:** `coordinacion-agendas.sql` redefine `motivo_ocupado`, `equipo_crear`, `equipo_mover`, `equipo_cancelar`, `publicar_agenda` y `responder_confirmacion`. Antes de aplicarla en producción, el escritorio debe comprobar que no deshace `fix_pending_booking_occupancy` ni `serialize_booking_limits_and_confirmation_requests` (comparar con `pg_get_functiondef` de producción). El contrato 2 no redefine ninguna de esas funciones: solo delega en ellas.
 
@@ -58,6 +58,8 @@ Conclusión: ningún orden de actualización entre servidor, móvil y escritorio
 | 404 `PGRST202` en el móvil | `notify pgrst, 'reload schema';` o reiniciar la API desde el panel |
 | 403 en `equipo_operaciones` o `agenda_equipo` | Volver a ejecutar `permisos.sql` del escritorio (incluye las firmas nuevas) |
 | Muchas `indeterminada` | El escritorio aún envía texto libre o no conserva `web_id`: actualizar a E1 y reenviar esos `id` en `aplicados` |
+| `protege_cita: false` en `agenda_equipo` | Falta D4 en `permisos.sql`. Hasta que el escritorio lo añada, se puede conceder a mano `grant execute` de las dos firmas con `p_cita_uid` a `authenticated`, pero se perderá la próxima vez que se ejecute `permisos.sql` |
+| El móvil dice «La agenda del salón ha cambiado…» | Es la protección: el número de la cita ya es otra cita (copia restaurada o renumerada). No se ha tocado nada. Basta con actualizar la agenda y repetir |
 | Error grave del contrato 2 | `2026-12-11-equipo-contrato-sincronizacion-revertir.sql`. Restaura la `agenda_equipo` de producción **idéntica** (definición y permisos guardados, comprobados antes de confirmar), quita lo añadido y **no borra datos**: citas, reservas, cambios pendientes, resultados y columnas nuevas se conservan. Si falta el respaldo, se niega y no cambia nada. Verificación: la consulta del final del script debe devolver `restaurada = true` |
 | Tras revertir | M0, M12 y M1 funcionan (M1 vuelve al modo compatible sin publicar nada). E0 y E1 funcionan. Se puede volver a aplicar el contrato 2 más tarde |
 | Error grave en M1 | Revertir el commit en GitHub Pages; M0 funciona con S2 |

@@ -23,6 +23,8 @@ Anota en cada una: fecha, dispositivo y versión del sistema, navegador o PWA in
 | A8 | Desde el escritorio, marcar con conflicto un **movimiento** y conservar la hora original | Historial: «Guardada con conflicto», «Nueva hora propuesta: …» y «La cita sigue en la agenda del salón: <hora original>». La cita no se pierde |
 | A9 | Desde el escritorio, rechazar una **cancelación** | «Rechazada» y «La cita sigue en la agenda del salón…» |
 | A10 | Migración en el proyecto de pruebas **sin** la coordinación | Error «faltan dependencias obligatorias»; nada aplicado. Después, con la coordinación, se aplica sin error |
+| A12 | Con la agenda abierta en el móvil, restaurar en el salón una copia que renumere citas y publicar; sin actualizar el móvil, mover o cancelar esa cita | «La agenda del salón ha cambiado…», ninguna otra cita cambia y la agenda se recarga. Requiere D4 (`protege_cita: true`) |
+| A13 | Renumerar una trabajadora en el escritorio y reutilizar su número para otra ficha | La primera conserva su historial y la nueva no ve nada. Vincular la nueva no debe quitar el acceso a la primera (hoy falla: D5) |
 | A11 | Reversión en el proyecto de pruebas | La consulta final devuelve `restaurada = true`; las citas y los cambios pendientes siguen; el móvil sigue creando citas |
 
 ## B. Permisos y privacidad

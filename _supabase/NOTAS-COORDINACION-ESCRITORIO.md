@@ -2,6 +2,38 @@
 
 Para la sesión que adapta el escritorio. El formato de `aplicados[].resultado` acordado **no ha cambiado**. Lo que cambia en la revisión del 11 de diciembre es cómo se aplica la migración en el servidor.
 
+## Integración con la identidad permanente (escritorio `ec957ff`, rama `trabajo/agenda-idempotencia`)
+
+Probado con los archivos exactos de `ec957ff34bced6e5b96af02a26766283a7cbbb4c` (solo lectura): `coordinacion-agendas.sql`, `vinculo-trabajadoras.sql`, `permisos.sql` y `pruebas/supabase-local/simular-produccion.sql`, sobre el `esquema.sql` de `main` (84b71a7).
+
+| Req. | Cómo lo cumple la web |
+|---|---|
+| W1 | No escribe `personal_usuarios`, `personal.uid`, `agenda.uid` ni `cambios.cita_uid`; lo comprueba una prueba sobre el texto de la migración. `cita_uid` lo rellena `cambios_identidad_cita`. La migración se detiene si faltan esas columnas o ese disparador, por ejemplo con la coordinación anterior `2bd83f1` (probado). |
+| W2 | Las pruebas publican `uid` estable por ficha y por cita, y vinculan con `equipo_vincular(id, email)`. |
+| W3 | Ese resultado es `conflicto`, con `conservada: true`, `rechazado: false` y «Necesita revisión». Probado en el servidor (mover y cancelar) y en el móvil (mover, cancelar y confirmar). |
+| W4 | El historial ya no compara números. Nuevas columnas propias: `cambios.autor_uid` (identidad de la ficha, tomada del vínculo de la cuenta) y `cambios.autor_cuenta` (usuario de Auth). El móvil guarda los avisos vistos por cuenta, no por número. |
+| W5 | Orden: coordinación → contrato 2 → vínculo → permisos. La prueba sin coordinación parte de `esquema.sql` de `main`. |
+| W6 | `agenda_equipo` expone `cita_uid`, un identificador opaco de una cita que la trabajadora ya ve. Lo usa la protección de abajo. |
+
+**Agenda desactualizada tras restaurar y renumerar.** El disparador por sí solo no basta: con el número viejo, capturaría la identidad de la cita que ahora tiene ese número. Por eso hay firmas nuevas:
+- `equipo_mover(p_cita_id, p_trabajadora_id, p_fecha, p_hora, p_solicitud, p_cita_uid)` y `equipo_cancelar(p_cita_id, p_motivo, p_solicitud, p_cita_uid)`.
+- Con el bloqueo global `781342,1` tomado, el mismo que `publicar_agenda`, comprueban que `agenda.id = p_cita_id` sigue siendo la cita `p_cita_uid`. Si no, devuelven `cita_cambiada` y no insertan nada.
+- Un reintento con la misma solicitud devuelve `repetida` aunque la agenda se haya renumerado después.
+- Probado en secuencia (PGlite) y en una carrera real con publicaciones (PostgreSQL 17, 6 vueltas).
+- Las firmas anteriores siguen existiendo para los móviles antiguos.
+
+## Dependencias nuevas del escritorio
+- **D4 (necesaria para la protección).** Añadir a la lista de `permisos.sql` estas firmas:
+  - `public.equipo_mover(integer, integer, date, time, uuid, uuid)`
+  - `public.equipo_cancelar(integer, text, uuid, uuid)`
+
+  Con el `permisos.sql` de `ec957ff` (que va el último) quedan sin permiso. Entonces `agenda_equipo.protege_cita = false` y el móvil vuelve a las firmas sin protección. No se rompe nada, pero la protección queda inactiva. Hay una prueba que lo comprueba.
+- **D5 (defecto).** `equipo_vincular` y `equipo_desvincular` borran vínculos por `trabajadora_id`, que es el número al vincular:
+  - Tras una renumeración, vincular la ficha que reutiliza el número 1 quita el acceso a quien se vinculó con el 1, aunque ahora sea la 3.
+  - Desvincular el 1 también afectaría a esa otra persona.
+
+  No es una fuga de datos, sino una pérdida de acceso. Hay una prueba `todo`. Propuesta: borrar solo por `trabajadora_uid`, o actualizar `trabajadora_id` en `personal_usuarios_revisar` al publicar.
+
 ## Cambios de la tercera revisión (servidor)
 1. **La coordinación es obligatoria.** Si faltan `coordinacion-agendas.sql` (bloqueo `781342` en `equipo_crear/mover/cancelar` y `publicar_agenda`; `p_ignorar_cita is null` en `motivo_ocupado`) u otros objetos necesarios, la migración se detiene con un error (`55000`) que lista lo que falta. No queda nada a medias.
 2. **`agenda_equipo` ya no se reescribe.** La versión vigente (en producción, la de `agenda_equipo_resultados_propios` con el `search_path` reforzado) se conserva intacta como `agenda_equipo_previa`. La nueva solo añade `contrato` y `resultados`. La definición original y sus permisos quedan en `equipo_contrato2_respaldo` para la reversión.
