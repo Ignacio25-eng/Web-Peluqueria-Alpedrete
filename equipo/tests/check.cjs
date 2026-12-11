@@ -86,3 +86,24 @@ test('Resultados de sincronización distinguen los tres estados y escapan datos'
  assert.match(el.innerHTML,/Pendiente de sincronización/);assert.match(el.innerHTML,/Sincronizada/);assert.match(el.innerHTML,/Cambio rechazado/);assert.ok(!el.innerHTML.includes('<script>'));
  ctx.pintarResultadosEquipo(undefined);assert.match(el.textContent,/no disponible/);
 });
+test('Resultados con estado estable: sincronizada, conservada con conflicto, pendiente y rechazada',()=>{
+ const script=scripts.find(s=>s.includes('function pintarResultadosEquipo('));
+ const start=script.indexOf('function pintarResultadosEquipo('),end=script.indexOf('function detectarCambiosAgenda',start);
+ const el={textContent:'',innerHTML:''};const ctx=vm.createContext({$:()=>el,esc:x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')});
+ vm.runInContext(script.slice(start,end),ctx);
+ const estados=html=>[...html.matchAll(/data-estado="([a-z_]+)"/g)].map(m=>m[1]);
+ ctx.pintarResultadosEquipo([
+  {tipo:'crear',fecha:'2026-12-20',aplicado:true,estado:'sincronizada',mensaje:''},
+  {tipo:'crear',fecha:'2026-12-21',aplicado:true,estado:'conservada_conflicto',conservada:true,rechazado:false,mensaje:'Conservada con conflicto: marcada para revisarla.'},
+  {tipo:'mover',fecha:'2026-12-22',aplicado:false,estado:'pendiente'},
+  {tipo:'cancelar',fecha:'2026-12-23',aplicado:true,estado:'rechazada',rechazado:true,mensaje:'<img src=x onerror=alert(1)>'}]);
+ assert.deepEqual(estados(el.innerHTML),['sincronizada','conservada_conflicto','pendiente','rechazada']);
+ assert.match(el.innerHTML,/no se ha perdido/);assert.match(el.innerHTML,/Cambio rechazado/);assert.ok(!el.innerHTML.includes('<img'));
+ // Una conservada NUNCA se presenta como rechazada
+ assert.ok(!/conservada_conflicto">[^<]*rechazado/i.test(el.innerHTML));
+ // Compatibilidad: servidor sin estado (solo aplicado/rechazado) y estado desconocido
+ ctx.pintarResultadosEquipo([{tipo:'crear',aplicado:true,rechazado:false},{tipo:'crear',aplicado:true,rechazado:true},{tipo:'crear',aplicado:false},{tipo:'crear',aplicado:true,estado:'otro'},{tipo:'crear',aplicado:true,conservada:true}]);
+ assert.deepEqual(estados(el.innerHTML),['sincronizada','rechazada','pendiente','sincronizada','conservada_conflicto']);
+ // Un estado final con aplicado=false (dato incoherente) se muestra como pendiente, nunca como sincronizada
+ ctx.pintarResultadosEquipo([{tipo:'crear',aplicado:false,estado:'sincronizada'}]);assert.deepEqual(estados(el.innerHTML),['pendiente']);
+});
