@@ -137,8 +137,12 @@ async function salir(mensaje) {
   const t = sesion?.access_token;
   olvidarSesion();
   datos = null; semanaCargada = ''; servicios = null; yo = null;
+  // Nada de la cuenta anterior queda accesible para la siguiente (memoria, pantalla y avisos guardados)
+  operaciones = null; operacionesHora = 0; operacionIncierta = null; resumenAvisos = null; recordatoriosVistos = new Set();
+  fichajes = []; mesFichajesCargado = null; jornadaInicio = null;
+  $('contenido').innerHTML = ''; $('resultadosEquipo').textContent = '';
   $('estadoSync').textContent = 'Sin actualización en esta sesión.';
-  escribir(LS_ACTIVIDAD, null);
+  escribir(LS_ACTIVIDAD, null); escribir(LS_AVISOS_SYNC, null);
   cerrarHoja();
   mostrarLogin(mensaje);
   if (t) fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`, { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${t}` } }).catch(() => { });

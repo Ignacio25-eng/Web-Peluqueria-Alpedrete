@@ -198,6 +198,11 @@ test('Compatibilidad PR #12: conservada_conflicto es conflicto (un solo sistema)
  const h=api.htmlOperacion({tipo:'crear',estado:'conservada_conflicto',aplicado:true});
  assert.match(h,/etq-conflicto/);assert.doesNotMatch(h,/Rechazada/);
 });
+test('Cerrar sesión borra los datos de la cuenta anterior (memoria, pantalla y avisos guardados)',()=>{
+ const i=app.indexOf('async function salir('),cuerpo=app.slice(i,app.indexOf('\n}\n',i));
+ for(const x of ['olvidarSesion()','datos = null','yo = null','operaciones = null','operacionIncierta = null','resumenAvisos = null','fichajes = []',"$('contenido').innerHTML = ''","$('resultadosEquipo').textContent = ''",'escribir(LS_AVISOS_SYNC, null)','escribir(LS_ACTIVIDAD, null)'])
+  assert.ok(cuerpo.includes(x),'salir() debe incluir '+x);
+});
 test('Mover en conflicto o rechazado: muestra la propuesta y dónde sigue la cita original, escapado',()=>{
  const {api}=estadosContext();
  const h=api.htmlOperacion({tipo:'mover',estado:'conflicto',aplicado:true,fecha:'2026-12-21',hora:'12:00',cita_actual:{fecha:'2026-12-21',hora:'10:00<b>',estado:'pendiente'}});
