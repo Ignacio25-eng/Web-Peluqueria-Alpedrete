@@ -10,6 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -249,6 +250,84 @@ for (const coordinacion of [false, true]) {
       assert.ok(!(await operaciones(ctx, SALON)).some(o => o.autor === 'Escritorio'), 'el historial del móvil no mezcla las reservas del escritorio');
     }
     assert.ok(!/reservar_cita|public\.reservas\b/.test(MIGRACION), 'la migración no toca las reservas de la web');
+  });
+
+  test('Contrato v2: mensaje saneado y limitado; formatos raros no inventan estados' + nombre, { skip: omitirEste }, async () => {
+    const ctx = await preparar({ coordinacion });
+    await ctx.db.exec(MIGRACION);
+    const horas = ['11:00', '12:00', '13:00', '14:00', '15:00', '16:00'];
+    for (const h of horas) await crear(ctx, ANA, h, crypto.randomUUID());
+    const lista = await cambios(ctx);
+    const id = h => lista.find(c => c.horas[0].startsWith(h)).id;
+    await publicar(ctx, { citas: [cita(500, 1, '10:00')], aplicados: [
+      { id: id('11:00'), resultado: JSON.stringify({ v: 2, estado: 'rechazada', mensaje: 'x'.repeat(500) }) },
+      { id: id('12:00'), resultado: JSON.stringify({ v: 2, estado: 'rechazada', mensaje: 'línea\r\n\tdos\u0007' }) },
+      { id: id('16:00'), resultado: JSON.stringify({ v: 2, estado: 'rechazada', mensaje: 'con \u0000 nulo' }) },
+      { id: id('13:00'), resultado: JSON.stringify([{ v: 2, estado: 'rechazada' }]) },
+      { id: id('14:00'), resultado: JSON.stringify({ v: 3, estado: 'rechazada' }) },
+      { id: id('15:00'), resultado: JSON.stringify({ v: 2, estado: 'rechazada', mensaje: '<img src=x onerror=alert(1)>' }) },
+    ] });
+    const est = Object.fromEntries((await cambios(ctx)).map(c => [c.horas[0].slice(0, 5), c]));
+    assert.equal(est['11:00'].mensaje_sync.length, 200);
+    assert.equal(est['12:00'].mensaje_sync, 'línea dos');
+    assert.equal(est['16:00'].estado_sync, 'indeterminada', 'jsonb no admite \\u0000: se trata como texto antiguo (nunca «rechazada»)');
+    assert.equal(est['13:00'].estado_sync, 'indeterminada');
+    assert.equal(est['14:00'].estado_sync, 'indeterminada', 'una versión futura del formato no se interpreta a ciegas');
+    assert.equal(est['15:00'].mensaje_sync, '<img src=x onerror=alert(1)>', 'se guarda como texto: el móvil lo escapa al mostrarlo');
+  });
+
+  test('Contrato v2: mover y cancelar conservados nunca salen como rechazados' + nombre, { skip: omitirEste }, async () => {
+    const ctx = await preparar({ coordinacion });
+    await ctx.db.exec(MIGRACION);
+    await uno(ctx, ANA, `select public.equipo_mover(p_cita_id => 500, p_trabajadora_id => 1, p_fecha => '${FECHA}'::date, p_hora => '12:00'::time, p_solicitud => '${crypto.randomUUID()}'::uuid)`);
+    let [m] = await cambios(ctx);
+    // El escritorio aplica el cambio de hora pero lo marca «rechazada» por error
+    await publicar(ctx, { citas: [cita(500, 1, '12:00')], aplicados: [{ id: m.id, resultado: JSON.stringify({ v: 2, estado: 'rechazada' }) }] });
+    [m] = await cambios(ctx);
+    assert.equal(m.estado_sync, 'conflicto');
+    await uno(ctx, ANA, `select public.equipo_cancelar(p_cita_id => 500, p_motivo => '', p_solicitud => '${crypto.randomUUID()}'::uuid)`);
+    const c = (await cambios(ctx)).find(x => x.tipo === 'cancelar');
+    await publicar(ctx, { citas: [cita(500, 1, '12:00', { estado: 'cancelada' })], aplicados: [{ id: c.id, resultado: 'Cancelada con aviso' }] });
+    assert.equal((await cambios(ctx)).find(x => x.tipo === 'cancelar').estado_sync, 'conflicto');
+    // Rechazo real: la cita sigue sin cancelar
+    await uno(ctx, ANA, `select public.equipo_cancelar(p_cita_id => 500, p_motivo => '', p_solicitud => '${crypto.randomUUID()}'::uuid)`).catch(() => {});
+  });
+
+  test('Historial: ventana de días acotada, máximo 50 y nada fuera de plazo' + nombre, { skip: omitirEste }, async () => {
+    const ctx = await preparar({ coordinacion });
+    await ctx.db.exec(MIGRACION);
+    await ctx.db.exec(`insert into public.cambios (autor_id, autor_nombre, tipo, fecha, horas, creado)
+      select 1, 'Ana', 'crear', '${FECHA}', array['11:00'::time], now() - (g || ' hours')::interval from generate_series(1, 60) g;
+      insert into public.cambios (autor_id, autor_nombre, tipo, fecha, horas, creado) values (1, 'Ana', 'crear', '${FECHA}', array['11:00'::time], now() - interval '40 days');`);
+    assert.equal((await uno(ctx, ANA, 'select public.equipo_operaciones(31)')).length, 50);
+    assert.equal((await uno(ctx, ANA, 'select public.equipo_operaciones(0)')).length, 23, 'p_dias < 1 se trata como 1 día');
+    assert.equal((await uno(ctx, ANA, 'select public.equipo_operaciones(null)')).length, 50);
+    const todo = await uno(ctx, ANA, 'select public.equipo_operaciones(1000)');
+    assert.ok(todo.every(o => Date.now() - Date.parse(o.creado) <= 31 * 864e5 + 60000), 'nunca más de 31 días');
+  });
+
+  test('Compatibilidad: escritorio con formato 2 antes de migrar el servidor' + nombre, { skip: omitirEste }, async () => {
+    const ctx = await preparar({ coordinacion });
+    await crear(ctx, ANA, '11:00');
+    await crear(ctx, ANA, '12:00');
+    const [a, b] = await cambios(ctx);
+    // Sin migrar, el formato 2 queda como texto; al migrar se interpreta correctamente
+    await publicar(ctx, { citas: [cita(500, 1, '10:00'), cita(800, 1, '11:00', { web_id: a.id })], aplicados: [
+      { id: a.id, resultado: JSON.stringify({ v: 2, estado: 'conflicto', mensaje: 'Revisar' }) },
+      { id: b.id, resultado: JSON.stringify({ v: 2, estado: 'rechazada' }) }] });
+    await ctx.db.exec(MIGRACION);
+    const est = Object.fromEntries((await cambios(ctx)).map(c => [c.horas[0].slice(0, 5), [c.estado_sync, c.mensaje_sync]]));
+    assert.deepEqual(est, { '11:00': ['conflicto', 'Revisar'], '12:00': ['rechazada', ''] });
+  });
+
+  test('Riesgo conocido: cambiar el email de Auth no debe dar acceso al historial de otra trabajadora' + nombre,
+    { skip: omitirEste, todo: 'Pendiente de la vinculación segura por auth.users.id que prepara el escritorio' }, async () => {
+    const ctx = await preparar({ coordinacion });
+    await ctx.db.exec(MIGRACION);
+    await crear(ctx, BEA, '12:00', crypto.randomUUID(), 2);
+    // Simula un cambio de email sin confirmación (configuración de Auth insegura) hacia el de Bea
+    await ctx.db.exec(`update auth.users set email = 'bea@equipo.ejemplo.test' where id = '${ANA}'; update auth.users set email = 'antigua@ejemplo.test' where id = '${BEA}';`);
+    assert.deepEqual(await operaciones(ctx, ANA), []);
   });
 
   test('Permisos: trabajadora no lee tablas ni publica; anónimo no ejecuta nada nuevo' + nombre, { skip: omitirEste }, async () => {

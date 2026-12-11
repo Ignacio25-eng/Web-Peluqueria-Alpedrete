@@ -22,6 +22,20 @@
 -- ════════════════════════════════════════════════════════════════════
 begin;
 
+-- ── 0. Requisito: coordinacion-agendas.sql (o equivalente) ──
+-- Sin esa corrección, motivo_ocupado no ve las altas del móvil aún no recogidas por el escritorio y dos
+-- trabajadoras pueden dar la misma hora (comprobado en PostgreSQL local, también sin concurrencia).
+-- Solo avisa: no bloquea por si producción tiene una corrección equivalente escrita de otra forma.
+do $$
+begin
+  if position('p_ignorar_cita is null' in pg_get_functiondef('public.motivo_ocupado(integer, date, time[], integer)'::regprocedure)) = 0 then
+    raise warning 'motivo_ocupado sin la corrección de coordinacion-agendas.sql: las altas simultáneas del móvil pueden solaparse. Aplica esa migración antes que esta.';
+  end if;
+  if position('781342' in pg_get_functiondef('public.publicar_agenda(jsonb)'::regprocedure)) = 0 then
+    raise warning 'publicar_agenda sin bloqueo global (coordinacion-agendas.sql): dos escritorios publicando a la vez pueden chocar.';
+  end if;
+end $$;
+
 -- ── 1. Columnas nuevas de cambios ──
 alter table public.cambios add column if not exists solicitud    uuid;
 alter table public.cambios add column if not exists estado_sync  text;
