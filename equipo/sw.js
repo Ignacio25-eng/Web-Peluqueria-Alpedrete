@@ -1,5 +1,5 @@
 // Cache exclusivamente de recursos públicos de Equipo. Nunca respuestas de Supabase.
-const CACHE='equipo-v6';
+const CACHE='equipo-v7';
 const PAGINA=['./','./index.html','./manifest.webmanifest','./icono-180.png','./icono-192.png','./icono-512.png'];
 const permitidas=new Set(PAGINA.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(PAGINA)).then(()=>self.skipWaiting())));
