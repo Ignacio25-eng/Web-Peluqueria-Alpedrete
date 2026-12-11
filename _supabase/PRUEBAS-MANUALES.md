@@ -2,6 +2,12 @@
 
 Se hacen en un proyecto Supabase **de pruebas**, con datos **ficticios** y con el contrato v2 y el escritorio E1 instalados (ver `DESPLIEGUE-Y-RECUPERACION.md`). Las automáticas no sustituyen a estas: no usan Supabase real, ni Safari, ni un iPhone o Android físicos.
 
+**Qué ya cubren las pruebas automáticas y qué no.** Cubren en local: concurrencia (PostgreSQL 17 con varias conexiones), idempotencia, reversión, permisos, compatibilidad, historial individual, vínculo por UUID, confirmaciones y cancelaciones desde el enlace, CSP (Edge sin interfaz) y la versión del service worker. **No** cubren, y quedan pendientes de este documento:
+- Supabase real: Auth, PostgREST, la `agenda_equipo` real de producción y la reserva pública `reservar_cita` de punta a punta.
+- Safari e iOS.
+- Instalación y actualización del service worker en un dispositivo.
+- Cortes de red reales en iPhone y Android físicos.
+
 Anota en cada una: fecha, dispositivo y versión del sistema, navegador o PWA instalada, resultado (✔/✖) y observaciones. No marques una prueba como hecha sin haberla hecho en el dispositivo.
 
 ## A. Sincronización e idempotencia (iPhone con Safari/PWA y Android con Chrome)
@@ -14,6 +20,10 @@ Anota en cada una: fecha, dispositivo y versión del sistema, navegador o PWA in
 | A5 | Desde el escritorio, marcar un alta como conflicto | La trabajadora recibe **un** aviso («guardada con conflicto»), que no se repite al reabrir la app. En el historial: «Guardada con conflicto · Necesita revisión del salón». La cita sigue en la agenda |
 | A6 | Desde el escritorio, rechazar un alta | Aviso «rechazada», distinto del de conflicto. La cita no está en la agenda |
 | A7 | Cerrar la ventana con una operación sin confirmar | Aviso «Comprueba la agenda antes de repetirla» |
+| A8 | Desde el escritorio, marcar con conflicto un **movimiento** y conservar la hora original | Historial: «Guardada con conflicto», «Nueva hora propuesta: …» y «La cita sigue en la agenda del salón: <hora original>». La cita no se pierde |
+| A9 | Desde el escritorio, rechazar una **cancelación** | «Rechazada» y «La cita sigue en la agenda del salón…» |
+| A10 | Migración en el proyecto de pruebas **sin** la coordinación | Error «faltan dependencias obligatorias»; nada aplicado. Después, con la coordinación, se aplica sin error |
+| A11 | Reversión en el proyecto de pruebas | La consulta final devuelve `restaurada = true`; las citas y los cambios pendientes siguen; el móvil sigue creando citas |
 
 ## B. Permisos y privacidad
 | # | Prueba | Resultado esperado |
@@ -24,7 +34,8 @@ Anota en cada una: fecha, dispositivo y versión del sistema, navegador o PWA in
 | B4 | Cambiar de cuenta en el mismo móvil | La segunda cuenta no ve avisos, historial ni agenda filtrada de la primera |
 | B5 | Bloqueo de 5 minutos: cerrar la app desde el selector, esperar 6 minutos y reabrir | Pide la contraseña («Sesión cerrada por inactividad») |
 | B6 | Cambiar la contraseña | Obliga a entrar con la nueva y la anterior deja de valer |
-| B7 | En el panel de Auth: *Confirm email* y *Secure email change* | Activados (riesgo de suplantación hasta P1) |
+| B7 | En el panel de Auth: *Confirm email* y *Secure email change* | Activados |
+| B8 | Tras `vinculo-trabajadoras.sql`: `equipo_vinculos()` desde el salón y entrar con cada trabajadora | Todas vinculadas; cada una ve su historial. Un usuario sin vínculo no ve nada |
 
 ## C. Cortes de red y sesión
 | # | Prueba | Resultado esperado |
@@ -42,7 +53,6 @@ Anota en cada una: fecha, dispositivo y versión del sistema, navegador o PWA in
 | D3 | Instalar como PWA y publicar una versión nueva | Aparece «Hay una nueva versión» y al actualizar todo funciona (incluido `app.js` nuevo) |
 | D4 | Consola del navegador (Safari: Desarrollar › iPhone; Chrome: `chrome://inspect`) | Ningún error de CSP (*Refused to…*) ni de JavaScript |
 | D5 | Recordatorio de fichaje con un conflicto pendiente | El aviso de conflicto se lee primero y el recordatorio aparece después |
-| D6 | (Solo si se aplica la propuesta P2) Cita de otra trabajadora dentro de 3 días | Teléfono «••• ••• 123» sin enlace. Hoy y mañana, completo y con enlace |
 
 ## E. Web pública (sin cambios esperados)
 | # | Prueba | Resultado esperado |

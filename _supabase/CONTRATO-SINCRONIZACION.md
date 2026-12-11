@@ -13,6 +13,8 @@ Migración: `_supabase/2026-12-11-equipo-contrato-sincronizacion.sql` (no se pub
 | `rechazada` | aplicado como `{"v":2,"estado":"rechazada"}` y **no** conservado | «Rechazada» | No (es definitivo) |
 | `indeterminada` | aplicado con un texto antiguo (sin el formato 2) y sin pruebas de que se conservó, o con un estado desconocido | «Sin confirmar» | **Sí** |
 
+Estos cinco son los **únicos estados oficiales**. `conservada_conflicto` (PR #12) no es otro estado: el móvil lo trata como `conflicto`. Para los móviles que todavía leen los campos antiguos, cada resultado lleva también `conservada` (= `conflicto`) y `rechazado` (= `rechazada`), derivados del estado oficial. Al mover o cancelar en `conflicto` o `rechazada`, `cita_actual` indica dónde sigue la cita original; la propuesta va en `fecha`/`hora`.
+
 Reglas que aplica el servidor (disparador `cambios_estado_sync`, función `interpretar_resultado`):
 
 1. Un resultado no vacío **ya no significa rechazo**.
@@ -45,7 +47,7 @@ Esto funciona con el `publicar_agenda` actual **y** con el de `coordinacion-agen
 ## 3. Idempotencia en el móvil (no requiere cambios en el escritorio)
 
 - Sobrecargas nuevas: `equipo_crear(…, p_solicitud uuid)`, `equipo_mover(…, p_solicitud uuid)` y `equipo_cancelar(p_cita_id, p_motivo, p_solicitud uuid)`. Delegan en las funciones existentes, así que sus comprobaciones y bloqueos (incluido el global `781342,1` de la coordinación) son los mismos.
-- La misma solicitud del mismo autor devuelve `{"ok":true,"repetida":true,…}` sin crear otro cambio. Una solicitud ajena o de otro tipo devuelve un error genérico.
+- La misma solicitud del mismo autor **con los mismos datos** devuelve `{"ok":true,"repetida":true,…}` sin crear otro cambio. Con otros datos devuelve `{"ok":false,"codigo":"solicitud_distinta"}`. Una solicitud ajena o de otro tipo devuelve `solicitud_no_valida`, sin revelar nada.
 - `cambios.solicitud` tiene un índice único. El escritorio puede ignorar la columna.
 - El móvil usa las firmas nuevas solo si `agenda_equipo` devuelve `"contrato": 2`. Contra un servidor sin migrar sigue usando las firmas antiguas.
 
@@ -55,7 +57,7 @@ Esto funciona con el `publicar_agenda` actual **y** con el de `coordinacion-agen
 
 | Usuario | Ve | No ve |
 |---|---|---|
-| **Trabajadora** (`personal.email` = su usuario) | Solo los cambios con `autor_id` = su trabajadora: tipo, fechas, hora, nombre de pila de la clienta, estado, nota del salón y si necesita revisión. | Cambios de otras trabajadoras, del salón, de las clientas y del escritorio. Teléfonos, apellidos y textos técnicos. |
+| **Trabajadora** (`mi_trabajadora()`: por `auth.users.id` con `vinculo-trabajadoras.sql`; por email sin él) | Solo los cambios con `autor_id` = su trabajadora: tipo, fechas, hora, nombre de pila de la clienta, estado, nota del salón y si necesita revisión. | Cambios de otras trabajadoras, del salón, de las clientas y del escritorio. Teléfonos, apellidos y textos técnicos. |
 | **Administrador del salón** (`salon_usuarios`) | Todos los cambios del móvil y de los enlaces de las clientas, con el nombre del autor. Además conserva su acceso completo a las tablas desde la app de escritorio (políticas `salon_todo`). | Las reservas que hace el propio escritorio (`autor_nombre = 'Escritorio'`): esas se gestionan en el escritorio. |
 | Sin acceso o anónimo | Nada: `equipo_autor()` lanza `42501` y `anon` no tiene permiso de ejecución. | — |
 
@@ -65,7 +67,9 @@ Una trabajadora no puede leer `cambios` directamente (RLS `salon_todo`), ni publ
 
 Procedimiento completo, matriz de compatibilidad y recuperación: `_supabase/DESPLIEGUE-Y-RECUPERACION.md`. Reversión: `_supabase/2026-12-11-equipo-contrato-sincronizacion-revertir.sql` (probada). Aclaraciones y propuestas para el escritorio: `_supabase/NOTAS-COORDINACION-ESCRITORIO.md`.
 
-**Requisito:** aplicar antes `coordinacion-agendas.sql` (o una corrección equivalente de `motivo_ocupado` y `publicar_agenda`). El esquema base tiene dos defectos previos: acepta dos altas del móvil en la misma hora y dos publicaciones simultáneas chocan. Están reproducidos en PostgreSQL 17. La migración avisa con `WARNING` si los detecta.
+**Requisito obligatorio:** `coordinacion-agendas.sql` aplicado antes. Sin él, la migración se detiene con un error y no cambia nada: todo va en una transacción. Orden completo: coordinación → contrato 2 → `vinculo-trabajadoras.sql` → `permisos.sql`.
+
+**Mejoras de producción conservadas:** la migración no reescribe `agenda_equipo`. Guarda la versión vigente como `agenda_equipo_previa` y en `equipo_contrato2_respaldo`, y la nueva solo le añade `contrato` y `resultados`. Las funciones nuevas usan `search_path = ''`. La reversión restaura la definición y los permisos exactos.
 
 ## 6. Pruebas automatizadas
 
@@ -75,9 +79,11 @@ node --test equipo/tests/check.cjs
 # PostgreSQL local (PGlite, instalado fuera del repositorio):
 $env:PGLITE_MODULE = 'C:\ruta\node_modules\@electric-sql\pglite\dist\index.js'
 $env:ESQUEMA_SQL = 'C:\ruta\app-del-salon\supabase\esquema.sql'
-$env:COORDINACION_SQL = 'C:\ruta\coordinacion-agendas.sql'   # opcional
+$env:COORDINACION_SQL = 'C:\ruta\coordinacion-agendas.sql'   # obligatoria
+$env:VINCULO_SQL = 'C:\ruta\vinculo-trabajadoras.sql'          # escenario completo
+$env:PERMISOS_SQL = 'C:\ruta\permisos.sql'                     # escenario completo
 node --test _supabase/pruebas/contrato-sincronizacion.test.mjs
-node --test _supabase/pruebas/propuesta-clientas.test.mjs        # propuesta P2 (mismas variables)
+node --test _supabase/pruebas/propuesta-clientas.test.mjs        # propuesta P2 aparcada (mismas variables)
 # Concurrencia con varias conexiones a un PostgreSQL 17 real y desechable (embedded-postgres + pg):
 $env:EMBEDDED_PG_MODULE = 'C:\ruta\node_modules\embedded-postgres\dist\index.js'
 $env:PG_MODULE = 'C:\ruta\node_modules\pg\lib\index.js'
@@ -87,6 +93,8 @@ $env:JSDOM_MODULE = 'C:\ruta\node_modules\jsdom'
 node --test equipo/tests/navegador.cjs
 ```
 
-Las pruebas marcadas `todo` documentan defectos conocidos que todavía no están corregidos: la suplantación por email, pendiente de P1, y los defectos del esquema base sin la coordinación. Se ejecutan, pero no cuentan como superadas.
+El escenario «completo» usa `pruebas/simulacion-produccion.sql`, una `agenda_equipo` **sintética** que imita la de producción (resultados propios y `search_path` reforzado). No es la definición real: producción no se ha leído.
+
+La única prueba `todo` documenta un riesgo conocido: sin `vinculo-trabajadoras.sql`, la identidad sigue al email. La misma prueba pasa en el escenario con vínculo. Se ejecuta, pero no cuenta como superada.
 
 Sin las variables, esas pruebas se **omiten**: no se dan por superadas.

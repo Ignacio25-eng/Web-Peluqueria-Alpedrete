@@ -2,56 +2,66 @@
 
 Para la propietaria y para quien despliegue el escritorio. Nada de esto se ha ejecutado contra Supabase real: cada paso indica quién lo autoriza.
 
-## 1. Compatibilidad entre versiones
+## 1. Orden definitivo de las migraciones (unificado con el escritorio)
 
-Las piezas:
-- **Servidor**: S0 = `esquema.sql` sin corregir; S1 = S0 + `coordinacion-agendas.sql`; S2 = S1 + contrato 2.
-- **Móvil**: M0 = `main` publicado; M1 = esta rama.
-- **Escritorio**: E0 = actual (texto libre en `resultado`); E1 = formato 2 (lo adapta la otra sesión).
+| # | Archivo | Repositorio | Notas |
+|---|---|---|---|
+| 0 | Migraciones ya aplicadas en producción (`agenda_equipo_resultados_propios`, `fix_pending_booking_occupancy`, `serialize_booking_limits_and_confirmation_requests`, `split_public_catalog_rls_by_operation`, `harden_helper_function_search_paths_and_rls_performance`) | — | No se repiten ni se tocan |
+| 1 | `coordinacion-agendas.sql` | Escritorio | **Obligatoria.** Sin ella, el contrato 2 se detiene con error |
+| 2 | `_supabase/2026-12-11-equipo-contrato-sincronizacion.sql` | Web | Una transacción. Se puede repetir |
+| 3 | `vinculo-trabajadoras.sql` | Escritorio | Identidad por `auth.users.id` (el historial la usa a través de `mi_trabajadora()`) |
+| 4 | `permisos.sql` | Escritorio | Ya conoce las firmas del contrato 2: no hace falta repetir ningún `grant` a mano |
 
-| Combinación | Resultado | Cómo se ha comprobado |
+⚠ **Dependencia pendiente del escritorio:** `coordinacion-agendas.sql` redefine `motivo_ocupado`, `equipo_crear`, `equipo_mover`, `equipo_cancelar`, `publicar_agenda` y `responder_confirmacion`. Antes de aplicarla en producción, el escritorio debe comprobar que no deshace `fix_pending_booking_occupancy` ni `serialize_booking_limits_and_confirmation_requests` (comparar con `pg_get_functiondef` de producción). El contrato 2 no redefine ninguna de esas funciones: solo delega en ellas.
+
+## 2. Compatibilidad entre versiones
+
+- **Servidor**: S1 = producción + coordinación; S2 = S1 + contrato 2 (+ vínculo + permisos); S2r = S2 revertido.
+- **Móvil**: M0 = `main` publicado; M12 = PR #12 (`conservada_conflicto`); M1 = esta rama (PR #11).
+- **Escritorio**: E0 = texto libre en `resultado`; E1 = formato 2 (`aplicados[].resultado = {"v":2,…}`).
+
+| Combinación | Resultado | Comprobado en |
 |---|---|---|
-| M0 con S1 o S2 | Funciona igual que hoy: firmas antiguas, sin idempotencia. M0 no lee `resultados`. | Pruebas SQL de firmas antiguas y lectura del código de `main` |
-| M1 con S0 o S1 | Funciona sin las novedades: sin `contrato`, usa las firmas antiguas y bloquea el reenvío incierto. El historial muestra «no disponible». | `check.cjs` (contrato 1) |
-| M1 con S2 | Todo: estados, idempotencia, historial y avisos | PGlite, PostgreSQL 17 con concurrencia, jsdom |
-| E0 con S2 | Funciona. Sus textos salen como `conflicto` (si la cita sigue en la agenda) o `indeterminada`; nunca como `rechazada`. | PGlite |
-| E1 con S0 o S1 | Funciona: el JSON queda como texto. Al migrar a S2, los cambios ya aplicados se clasifican bien. | PGlite («escritorio con formato 2 antes de migrar») |
+| M0 con S1, S2 o S2r | Igual que hoy: firmas antiguas, sin idempotencia. No lee `resultados` | Pruebas SQL de firmas antiguas |
+| M12 con S2 | Funciona; `conflicto` se ve como «conservada con conflicto» gracias a `conservada`, y `rechazada` como rechazada. **Pero `indeterminada` la mostraría como «Sincronizada»**: no publicar M12 sin adoptar la función de estados de M1 | Lectura del código de la PR #12 |
+| M1 con S1 o S2r | Sin `contrato`: firmas antiguas y bloqueo del reenvío incierto. Lee los `resultados` de producción (`conservada` → conflicto; nunca «rechazada» sin estado oficial) | `check.cjs` |
+| M1 con S2 | Todo: estados, idempotencia, historial, avisos | PGlite, PostgreSQL 17, jsdom, Edge |
+| E0 con S2 | Sus textos salen como `conflicto` (si la cita sigue) o `indeterminada`, nunca `rechazada` | PGlite |
+| E1 con S1 o S2r | El JSON queda como texto; al (re)aplicar S2 se clasifica bien | PGlite |
 | E1 con S2 | Todo | PGlite y PostgreSQL 17 |
-| Cualquiera con **S0** | ⚠ Dos altas del móvil en la misma hora se aceptan hasta que el escritorio las recoge, y dos escritorios publicando a la vez chocan. Son **defectos previos**, ajenos al contrato 2. | PostgreSQL 17 (pruebas `todo`) y reproducción en secuencia |
-| S2 revertido (§4) | M1 vuelve al comportamiento de S1. E1 sigue funcionando. | PostgreSQL 17 («Reversión») |
 
-Conclusión: **ningún orden de actualización rompe el servicio**, pero el contrato 2 debe aplicarse sobre S1, no sobre S0. La migración avisa con `WARNING` si detecta S0.
+Conclusión: ningún orden de actualización entre servidor, móvil y escritorio rompe el servicio, siempre que el servidor respete el orden del §1. La migración ya no se puede aplicar sin la coordinación.
 
-## 2. Antes de empezar
+## 3. Antes de empezar
 1. Autorización expresa de la propietaria para cada paso que toque Supabase o GitHub Pages.
-2. Comprobar en el panel de Auth que *Confirm email* y *Secure email change* están activados (riesgo de suplantación pendiente de la vinculación por `auth.users.id`).
-3. Copia de seguridad del proyecto. En el plan gratuito no hay copias automáticas descargables, así que se exportan a CSV desde el panel (*Table editor → Export*) `cambios`, `agenda`, `personal`, `reservas`, `fichajes` y `confirmaciones`. Hay que guardarlas fuera del repositorio: contienen datos personales.
-4. Guardar las definiciones actuales: en el SQL Editor, `select pg_get_functiondef('public.agenda_equipo(date,date)'::regprocedure);` y lo mismo para `motivo_ocupado`, `publicar_agenda`, `equipo_crear`, `equipo_mover` y `equipo_cancelar`. Sirven para la recuperación del §4.
+2. Panel de Auth: *Confirm email* y *Secure email change* activados (defensa adicional aunque llegue el vínculo por UUID).
+3. **Copia de seguridad completa.** Los CSV de unas pocas tablas **no** son una copia completa: no incluyen funciones, políticas, permisos, disparadores, secuencias ni `auth.users`. En el plan gratuito, la copia completa se hace con `pg_dump` (gratuito) usando la cadena de conexión del proyecto, por ejemplo `pg_dump --schema=public --schema=auth -Fc` más un `pg_dump --schema-only` legible. Se guarda fuera del repositorio: contiene datos personales. Los CSV pueden servir como copia rápida adicional de datos, nunca como única copia.
+4. Guardar las definiciones actuales (solo lectura): `pg_get_functiondef` de `agenda_equipo`, `motivo_ocupado`, `publicar_agenda`, `equipo_crear`, `equipo_mover` y `equipo_cancelar`. La migración ya guarda `agenda_equipo` en `equipo_contrato2_respaldo`, pero conviene tener copia propia.
 
-## 3. Orden de despliegue
+## 4. Despliegue
 | Paso | Qué | Dónde | Comprobación |
 |---|---|---|---|
-| 1 | Crear un proyecto Supabase **de pruebas** (gratuito) con `esquema.sql` + `coordinacion-agendas.sql` + `permisos.sql` + `2026-12-11-equipo-contrato-sincronizacion.sql`, y datos ficticios | Pruebas | La migración no da `WARNING` |
-| 2 | Probar M1 y E1 contra ese proyecto (`PRUEBAS-MANUALES.md`, bloque A) | Pruebas | Todo ✔ |
-| 3 | Producción: `coordinacion-agendas.sql` (si no está ya) y después `permisos.sql`, según el procedimiento de la otra sesión | Producción | Su comprobación `comprobar-coordinacion.sql` |
-| 4 | Producción: `2026-12-11-equipo-contrato-sincronizacion.sql` en una sola ejecución (va en una transacción) | Producción | Sin `WARNING`. `select public.agenda_equipo(current_date, current_date)` con una trabajadora devuelve `"contrato": 2` |
-| 5 | Si después se vuelve a ejecutar `permisos.sql`, repetir el bloque 8 (`grant`) de la migración | Producción | El móvil no recibe 404/403 en `equipo_operaciones` |
-| 6 | Fusionar y publicar M1 (GitHub Pages) | GitHub | Perfil › «Información de la aplicación» muestra v1.2. El aviso de nueva versión aparece en los móviles instalados. |
-| 7 | Instalar E1 en el ordenador del salón | Salón | Un conflicto forzado se ve como «Guardada con conflicto» en el móvil |
-| 8 | Vigilar 48 h: Perfil › Sincronización en dos móviles y `select estado_sync, count(*) from cambios where creado > now() - interval '2 days' group by 1;` | Producción | Sin `indeterminada` inesperadas |
+| 1 | Proyecto Supabase **de pruebas** (gratuito) con el orden del §1 y datos ficticios | Pruebas | La migración termina sin error |
+| 2 | Probar M1 y E1 contra ese proyecto (`PRUEBAS-MANUALES.md`) | Pruebas | Todo ✔ |
+| 3 | Producción: `coordinacion-agendas.sql` tras la revisión del ⚠ del §1 | Producción | `comprobar-coordinacion.sql` del escritorio |
+| 4 | Producción: contrato 2 en una sola ejecución | Producción | Sin error. `select public.agenda_equipo(current_date, current_date)` con una trabajadora devuelve `"contrato": 2` **y** las claves que ya devolvía antes |
+| 5 | Producción: `vinculo-trabajadoras.sql` y `permisos.sql` | Producción | `equipo_vinculos()` sin casos ambiguos; el móvil no recibe 403 |
+| 6 | Fusionar y publicar M1 | GitHub | Perfil › «Información de la aplicación»; aviso de nueva versión en los móviles |
+| 7 | Instalar E1 en el ordenador del salón | Salón | Un conflicto forzado se ve como «Guardada con conflicto» |
+| 8 | Vigilar 48 h: `select estado_sync, count(*) from cambios where creado > now() - interval '2 days' group by 1;` | Producción | Sin `indeterminada` inesperadas |
 
-Se puede parar en cualquier paso: cada combinación intermedia es compatible (§1).
+## 5. Recuperación
+| Síntoma | Acción |
+|---|---|
+| La migración se detiene con «faltan dependencias obligatorias» | No se ha aplicado nada. Aplicar lo que indica el detalle del error (normalmente `coordinacion-agendas.sql`) y repetir |
+| La migración falla por otro motivo | Va en una transacción: no queda nada aplicado. Corregir y repetir |
+| 404 `PGRST202` en el móvil | `notify pgrst, 'reload schema';` o reiniciar la API desde el panel |
+| 403 en `equipo_operaciones` o `agenda_equipo` | Volver a ejecutar `permisos.sql` del escritorio (incluye las firmas nuevas) |
+| Muchas `indeterminada` | El escritorio aún envía texto libre o no conserva `web_id`: actualizar a E1 y reenviar esos `id` en `aplicados` |
+| Error grave del contrato 2 | `2026-12-11-equipo-contrato-sincronizacion-revertir.sql`. Restaura la `agenda_equipo` de producción **idéntica** (definición y permisos guardados, comprobados antes de confirmar), quita lo añadido y **no borra datos**: citas, reservas, cambios pendientes, resultados y columnas nuevas se conservan. Si falta el respaldo, se niega y no cambia nada. Verificación: la consulta del final del script debe devolver `restaurada = true` |
+| Tras revertir | M0, M12 y M1 funcionan (M1 vuelve al modo compatible sin publicar nada). E0 y E1 funcionan. Se puede volver a aplicar el contrato 2 más tarde |
+| Error grave en M1 | Revertir el commit en GitHub Pages; M0 funciona con S2 |
+| Error grave en E1 | Volver a E0; S2 lo admite |
+| Sospecha de duplicados | `select solicitud, count(*) from cambios where solicitud is not null group by 1 having count(*) > 1;` → 0 filas (índice único) |
 
-## 4. Recuperación ante fallos
-| Síntoma | Causa probable | Acción |
-|---|---|---|
-| La migración falla a mitad | — | Va en una transacción: no queda nada aplicado. Corregir y repetir. |
-| El móvil da «Esta función todavía no está disponible» (404 `PGRST202`) | PostgREST no ha recargado las funciones | `notify pgrst, 'reload schema';` o reiniciar la API desde el panel |
-| 403 en `equipo_operaciones` o `agenda_equipo` | Se volvió a ejecutar `permisos.sql` | Repetir el bloque 8 de la migración |
-| Muchos cambios en `indeterminada` | El escritorio aún envía texto libre o no conserva `web_id` | No es un fallo de datos: actualizar el escritorio a E1. Para reclasificar, el escritorio reenvía esos `id` en `aplicados`. |
-| Error grave en el contrato 2 (servidor) | — | Ejecutar `2026-12-11-equipo-contrato-sincronizacion-revertir.sql`. Conserva columnas y datos; M1 vuelve al modo compatible sin publicar nada. |
-| Error grave en M1 (móvil) | — | Revertir el commit en GitHub Pages. M0 funciona con S2 (§1). Los móviles instalados toman la versión anterior al abrirse con red (el service worker consulta la red primero). |
-| Error grave en E1 | — | Volver a E0. S2 lo admite. |
-| Sospecha de citas duplicadas | — | `select solicitud, count(*) from cambios where solicitud is not null group by 1 having count(*) > 1;` debe devolver 0 filas (lo garantiza el índice único). Duplicados sin `solicitud` vienen de M0 o de S0/S1. |
-
-Nunca hay que borrar a mano filas de `cambios` ni citas marcadas como conflicto: se resuelven en la agenda del escritorio.
+No hay que borrar a mano filas de `cambios` ni citas marcadas con conflicto: se resuelven en la agenda del escritorio.

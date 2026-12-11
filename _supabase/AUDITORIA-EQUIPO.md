@@ -24,10 +24,10 @@ Alcance: `equipo/` (móvil de las trabajadoras), las funciones de Supabase que u
 
 | Gravedad | Hallazgo | Estado |
 |---|---|---|
-| Alta (previo) | Sin `coordinacion-agendas.sql`, dos altas del móvil en la misma hora se aceptan (`motivo_ocupado` ignora las altas con `cita_id` nulo). Reproducido en secuencia y con 6 conexiones simultáneas en PostgreSQL 17. | Lo corrige la migración de la otra sesión. Queda como requisito del despliegue y la migración v2 avisa con `WARNING`. |
+| Alta (previo) | Sin `coordinacion-agendas.sql`, dos altas del móvil en la misma hora se aceptan (`motivo_ocupado` ignora las altas con `cita_id` nulo). Reproducido en secuencia y con 6 conexiones simultáneas en PostgreSQL 17. | Lo corrige la migración de la otra sesión. Desde la tercera revisión es un **requisito obligatorio**: la migración v2 se detiene con un error si falta. |
 | Media (previo) | Sin la coordinación, dos `publicar_agenda` simultáneos chocan (`personal_pkey`) | Lo corrige la coordinación (bloqueo global) |
 | Media | La CSP permitía scripts en línea | **Corregido:** el script está en `equipo/app.js` y la CSP queda en `script-src 'self'`. Comprobado en Edge (Chromium) sin interfaz gráfica: la app arranca sin violaciones y un script en línea inyectado queda bloqueado. |
-| Media | Teléfonos y fichas de clientas accesibles a todas las trabajadoras | Propuesta P2 preparada y probada (`propuestas/`), pendiente de decisión. El móvil ya muestra sin enlace un teléfono enmascarado. |
+| Media | Teléfonos y fichas de clientas accesibles a todas las trabajadoras | Propuesta P2 **aparcada** hasta que Begoña la autorice (`propuestas/`, desactualizada respecto a `agenda_equipo_previa`). El móvil ya muestra sin enlace un teléfono enmascarado. |
 | Info | Almacenamiento de la sesión | Ver más abajo |
 
 ### Almacenamiento de la sesión (revisado, sin cambios)
@@ -44,7 +44,7 @@ Alcance: `equipo/` (móvil de las trabajadoras), las funciones de Supabase que u
 
 | Gravedad | Riesgo | Recomendación |
 |---|---|---|
-| **Alta (verificar)** | `mi_trabajadora()` identifica a la trabajadora por **email**. Si en Supabase Auth está desactivada la confirmación del cambio de email, una trabajadora podría cambiar su email (`PUT /auth/v1/user`) por el de una ficha de `personal` que aún no tenga usuario y actuar en su nombre (fichajes, citas). | Comprobar en el panel: *Confirm email* y *Secure email change* activados (el hook `no_enviar_correos` impide completar el cambio). A largo plazo, vincular `personal` con `auth.users.id`. Es un cambio del repositorio del escritorio. |
+| **Alta (verificar)** | `mi_trabajadora()` identifica a la trabajadora por **email**. Si en Supabase Auth está desactivada la confirmación del cambio de email, una trabajadora podría cambiar su email (`PUT /auth/v1/user`) por el de una ficha de `personal` que aún no tenga usuario y actuar en su nombre (fichajes, citas). | Lo resuelve `vinculo-trabajadoras.sql` del escritorio (vínculo por `auth.users.id`), probado aquí con el contrato 2. Hasta aplicarlo, mantener activados *Confirm email* y *Secure email change*. |
 | Media | Toda trabajadora ve la agenda completa con los teléfonos de las clientas y puede buscar en todas las fichas (`buscar_clientas`, sin límite de frecuencia). Es así por diseño, pero permite enumerar clientas. | Decidir si cada trabajadora debe ver solo su agenda. Valorar un límite de frecuencia o un registro de búsquedas. |
 | Media | Los tokens (incluido el de refresco) se guardan en `localStorage`, igual que en Supabase JS. Un XSS permitiría robarlos. | Mitigado con escape y con `script-src 'self'` sin `'unsafe-inline'` (segunda revisión). |
 | Baja | GitHub Pages no permite `frame-ancestors` ni cabeceras propias, así que hay riesgo de *clickjacking*. Las acciones delicadas piden dos pasos. | Aceptable. Si se cambia de alojamiento, añadir cabeceras. |
@@ -57,25 +57,47 @@ Alcance: `equipo/` (móvil de las trabajadoras), las funciones de Supabase que u
 - No se modifica ningún archivo de la web (`index.html`, `confirmar.html`, `vista-previa/`). Los cambios están en `equipo/` y en `_supabase/` (que no se publica).
 - La migración no toca `reservar_cita`, `reservas` ni `disponibilidad_cita`. El disparador nuevo de `cambios` no altera las respuestas de las clientas desde `confirmar.html` (probado) ni `escritorio_reservar` (probado, también su idempotencia).
 
-## Pruebas
+## Tercera revisión (11/12/2026)
 
-| Batería | Resultado (11/12/2026) | Entorno |
+| Corrección | Detalle |
+|---|---|
+| Dependencias obligatorias | La migración comprueba funciones, columnas y las marcas de `coordinacion-agendas.sql`. Si falta algo, `raise exception` (55000) y nada cambia (una transacción; `notify` dentro) |
+| Mejoras de producción conservadas | `agenda_equipo` ya no se reescribe: la vigente pasa intacta a `agenda_equipo_previa` y se guarda con sus permisos en `equipo_contrato2_respaldo` (RLS sin políticas). Una prueba comprueba que ninguna otra función de `public` cambia |
+| Reversión segura | Restaura la definición y los permisos guardados, verifica que coinciden y se niega si falta el respaldo. No borra datos |
+| `search_path = ''` | En las nueve funciones nuevas (probado) |
+| Idempotencia | Misma solicitud con otros datos → `solicitud_distinta`, nunca un éxito |
+| Estados | Un único vocabulario. `conservada_conflicto` es un alias de `conflicto` en el móvil; `conservada` y `rechazado` se derivan del estado oficial; `cita_actual` en mover/cancelar |
+| Cierre de sesión | `salir()` borra también el historial, la operación incierta, los fichajes, la agenda pintada, los resultados y los avisos guardados de la cuenta anterior |
+
+### Exposición residual de tokens (sin servidor propio ni coste)
+- Los tokens siguen en `localStorage`. Lo mitigan:
+  - la CSP `script-src 'self'`;
+  - el escape de todo dato del servidor;
+  - el bloqueo por inactividad;
+  - el cierre de sesión local en Auth.
+- Un XSS o el acceso físico a un móvil desbloqueado podrían leerlos.
+- Recomendaciones en el panel de Auth: JWT de 1 hora o menos y rotación de refresco activada.
+- No hay alternativa gratuita mejor sin un servidor intermedio.
+
+## Pruebas (tercera revisión, 11/12/2026)
+
+| Batería | Resultado | Entorno |
 |---|---|---|
-| `equipo/tests/check.cjs` | 45 superadas, 0 fallidas, 0 omitidas | Node 26, sin dependencias |
-| `equipo/tests/navegador.cjs` | 3 superadas | jsdom 26 con un Supabase simulado en memoria |
-| `_supabase/pruebas/contrato-sincronizacion.test.mjs` | 22 superadas (11 con el esquema base y 11 con `coordinacion-agendas.sql`) | PGlite 0.3.14 (PostgreSQL 17 en WASM) con datos ficticios |
+| `equipo/tests/check.cjs` | 50 superadas, 0 fallidas, 0 omitidas | Node 26 |
+| `equipo/tests/navegador.cjs` | 3 superadas | jsdom 26, Supabase simulado |
+| `contrato-sincronizacion.test.mjs` | 47 superadas, 1 `todo` (riesgo del email sin vínculo; la misma prueba pasa con el vínculo) | PGlite 0.3.14, dos escenarios: coordinación; y coordinación + producción simulada + vínculo + permisos |
+| `concurrencia.test.mjs` | 11 superadas | PostgreSQL 17.5 local, varias conexiones |
+| `propuesta-clientas.test.mjs` | 2 superadas (P2 aparcada) | PGlite |
+| CSP en Edge sin interfaz | Script ejecutado, 0 violaciones | Edge (Chromium) |
+
+Archivos del escritorio usados (solo lectura): `fix/agenda-concurrencia-escritorio` en 2bd83f1 y `esquema.sql` de su `main` (84b71a7).
+
+**Simulación:** `pruebas/simulacion-produccion.sql` es una `agenda_equipo` sintética. Producción **no** se ha leído.
 
 **No probado** (no se da por superado):
+- Supabase real: Auth, PostgREST, las definiciones reales de producción y `reservar_cita` de punta a punta.
+- Safari e iOS.
+- La instalación y actualización del service worker en un dispositivo.
+- iPhone y Android físicos.
 
-- un Supabase real (Auth, PostgREST, sobrecargas resueltas por PostgREST, `notify pgrst`);
-- concurrencia real entre varias conexiones, porque PGlite usa una sola (la cubre el índice único `cambios_solicitud`);
-- Safari de iPhone y Chrome de Android físicos, la instalación PWA y la actualización del service worker.
-
-### Pruebas manuales recomendadas (proyecto de pruebas, datos ficticios)
-
-1. Crear una cita y cortar la red justo al pulsar Guardar. Debe aparecer «Reintentar» y, al recuperar la red, crearse una sola cita.
-2. Mover una cita con modo avión activado al recibir la respuesta. Al volver, debe figurar una sola vez.
-3. Desde el escritorio, marcar un cambio con `{"v":2,"estado":"conflicto"}`. La trabajadora debe recibir un solo aviso y verlo en el historial como «Guardada con conflicto».
-4. Dos trabajadoras en dos móviles: cada una ve solo su historial. El usuario del salón ve todo.
-5. Bloqueo de 5 minutos: cerrar la app desde el selector de apps, esperar 6 minutos y reabrir. Debe pedir la contraseña.
-6. iOS 15 (si hay un dispositivo disponible): la agenda carga.
+Ver `PRUEBAS-MANUALES.md`.
