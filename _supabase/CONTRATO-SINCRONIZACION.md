@@ -61,12 +61,11 @@ Esto funciona con el `publicar_agenda` actual **y** con el de `coordinacion-agen
 
 Una trabajadora no puede leer `cambios` directamente (RLS `salon_todo`), ni publicar, ni darse de alta en `salon_usuarios`, ni ejecutar las funciones internas (`interpretar_resultado`, `cambio_conservado`, `equipo_solicitud_previa`). Todo esto está comprobado en las pruebas.
 
-## 5. Despliegue (con autorización; nunca directo en producción)
+## 5. Despliegue y recuperación
 
-1. Copia de seguridad de `cambios`, `agenda`, `reservas` y `fichajes`.
-2. Proyecto de **pruebas** de Supabase: `esquema.sql` → `coordinacion-agendas.sql` (si se usa) → esta migración. Si después se vuelve a ejecutar `permisos.sql` de la app, repite el bloque 8 de esta migración (o añade esos `grant` a `permisos.sql`).
-3. Probar el móvil contra el proyecto de pruebas (ver «Pruebas manuales» en `_supabase/AUDITORIA-EQUIPO.md`).
-4. Producción: la misma migración. El móvil nuevo funciona antes y después de aplicarla; el escritorio puede adoptar el formato 2 cuando quiera.
+Procedimiento completo, matriz de compatibilidad y recuperación: `_supabase/DESPLIEGUE-Y-RECUPERACION.md`. Reversión: `_supabase/2026-12-11-equipo-contrato-sincronizacion-revertir.sql` (probada). Aclaraciones y propuestas para el escritorio: `_supabase/NOTAS-COORDINACION-ESCRITORIO.md`.
+
+**Requisito:** aplicar antes `coordinacion-agendas.sql` (o una corrección equivalente de `motivo_ocupado` y `publicar_agenda`). El esquema base tiene dos defectos previos: acepta dos altas del móvil en la misma hora y dos publicaciones simultáneas chocan. Están reproducidos en PostgreSQL 17. La migración avisa con `WARNING` si los detecta.
 
 ## 6. Pruebas automatizadas
 
@@ -78,9 +77,16 @@ $env:PGLITE_MODULE = 'C:\ruta\node_modules\@electric-sql\pglite\dist\index.js'
 $env:ESQUEMA_SQL = 'C:\ruta\app-del-salon\supabase\esquema.sql'
 $env:COORDINACION_SQL = 'C:\ruta\coordinacion-agendas.sql'   # opcional
 node --test _supabase/pruebas/contrato-sincronizacion.test.mjs
+node --test _supabase/pruebas/propuesta-clientas.test.mjs        # propuesta P2 (mismas variables)
+# Concurrencia con varias conexiones a un PostgreSQL 17 real y desechable (embedded-postgres + pg):
+$env:EMBEDDED_PG_MODULE = 'C:\ruta\node_modules\embedded-postgres\dist\index.js'
+$env:PG_MODULE = 'C:\ruta\node_modules\pg\lib\index.js'
+node --test _supabase/pruebas/concurrencia.test.mjs
 # Recorrido en navegador simulado (jsdom, fuera del repositorio):
 $env:JSDOM_MODULE = 'C:\ruta\node_modules\jsdom'
 node --test equipo/tests/navegador.cjs
 ```
+
+Las pruebas marcadas `todo` documentan defectos conocidos que todavía no están corregidos: la suplantación por email, pendiente de P1, y los defectos del esquema base sin la coordinación. Se ejecutan, pero no cuentan como superadas.
 
 Sin las variables, esas pruebas se **omiten**: no se dan por superadas.

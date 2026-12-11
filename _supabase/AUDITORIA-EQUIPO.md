@@ -20,13 +20,33 @@ Alcance: `equipo/` (móvil de las trabajadoras), las funciones de Supabase que u
 | Baja | Se consultaba el estado del fichaje cada minuto, también sin conexión. | Cada 5 minutos y nunca sin conexión. Las lecturas tienen un único reintento ante 502/503/504. |
 | Baja | Errores menores: la búsqueda de clientas fallaba con la ventana cerrada, la tecla Espacio no abría las citas y `btnSalir` recibía el evento como mensaje. | Corregidos. |
 
+## Segunda revisión (11/12/2026, tarde)
+
+| Gravedad | Hallazgo | Estado |
+|---|---|---|
+| Alta (previo) | Sin `coordinacion-agendas.sql`, dos altas del móvil en la misma hora se aceptan (`motivo_ocupado` ignora las altas con `cita_id` nulo). Reproducido en secuencia y con 6 conexiones simultáneas en PostgreSQL 17. | Lo corrige la migración de la otra sesión. Queda como requisito del despliegue y la migración v2 avisa con `WARNING`. |
+| Media (previo) | Sin la coordinación, dos `publicar_agenda` simultáneos chocan (`personal_pkey`) | Lo corrige la coordinación (bloqueo global) |
+| Media | La CSP permitía scripts en línea | **Corregido:** el script está en `equipo/app.js` y la CSP queda en `script-src 'self'`. Comprobado en Edge (Chromium) sin interfaz gráfica: la app arranca sin violaciones y un script en línea inyectado queda bloqueado. |
+| Media | Teléfonos y fichas de clientas accesibles a todas las trabajadoras | Propuesta P2 preparada y probada (`propuestas/`), pendiente de decisión. El móvil ya muestra sin enlace un teléfono enmascarado. |
+| Info | Almacenamiento de la sesión | Ver más abajo |
+
+### Almacenamiento de la sesión (revisado, sin cambios)
+- `localStorage` guarda el token de acceso y el de refresco (`equipo_sesion`). También guarda datos no sensibles: tema, tamaño de texto, vista, minutos de bloqueo, la hora de la última actividad y los identificadores opacos de los avisos ya vistos. No hay datos de clientas.
+- Alternativas valoradas:
+  - `sessionStorage`: igual de expuesto a un XSS y obliga a entrar cada vez que iOS cierra la app.
+  - Token solo en memoria: obliga a entrar en cada apertura.
+  - Cookie HttpOnly: necesita un servidor propio, que no cabe en GitHub Pages sin coste.
+- Conclusión: la amenaza real es el XSS, ahora mitigado con escape, `script-src 'self'` y `connect-src` limitado. La exposición en reposo queda acotada por el bloqueo por inactividad, que borra la sesión al reabrir la app pasado el plazo.
+- Recomendación en el panel de Auth: rotación de tokens de refresco activada (viene por defecto) y una caducidad del JWT de 1 hora o menos.
+- `style-src` mantiene `'unsafe-inline'` por los atributos `style` de las plantillas. El riesgo es bajo, porque no permite ejecutar código.
+
 ## Pendiente (requiere decisión o acceso que esta rama no tiene)
 
 | Gravedad | Riesgo | Recomendación |
 |---|---|---|
 | **Alta (verificar)** | `mi_trabajadora()` identifica a la trabajadora por **email**. Si en Supabase Auth está desactivada la confirmación del cambio de email, una trabajadora podría cambiar su email (`PUT /auth/v1/user`) por el de una ficha de `personal` que aún no tenga usuario y actuar en su nombre (fichajes, citas). | Comprobar en el panel: *Confirm email* y *Secure email change* activados (el hook `no_enviar_correos` impide completar el cambio). A largo plazo, vincular `personal` con `auth.users.id`. Es un cambio del repositorio del escritorio. |
 | Media | Toda trabajadora ve la agenda completa con los teléfonos de las clientas y puede buscar en todas las fichas (`buscar_clientas`, sin límite de frecuencia). Es así por diseño, pero permite enumerar clientas. | Decidir si cada trabajadora debe ver solo su agenda. Valorar un límite de frecuencia o un registro de búsquedas. |
-| Media | Los tokens (incluido el de refresco) se guardan en `localStorage`, igual que en Supabase JS. Un XSS permitiría robarlos. | Mitigado con escape y CSP. Para endurecerlo más, mover el script a un archivo `.js` y quitar `'unsafe-inline'`. |
+| Media | Los tokens (incluido el de refresco) se guardan en `localStorage`, igual que en Supabase JS. Un XSS permitiría robarlos. | Mitigado con escape y con `script-src 'self'` sin `'unsafe-inline'` (segunda revisión). |
 | Baja | GitHub Pages no permite `frame-ancestors` ni cabeceras propias, así que hay riesgo de *clickjacking*. Las acciones delicadas piden dos pasos. | Aceptable. Si se cambia de alojamiento, añadir cabeceras. |
 | Baja | La PR añade `.github/workflows/equipo-check.yml` (GitHub Actions) y `main` ya tiene `mantener-supabase.yml`. Contradice la restricción «No utilizar GitHub Actions». | No se ha borrado: lo decide la propietaria. Las pruebas se ejecutan en local con `node --test`. |
 | Baja | La longitud mínima y las reglas de contraseña dependen de la configuración de Auth. | Comprobar en el panel que coinciden con los 12 caracteres que pide la app. |
