@@ -1247,10 +1247,22 @@ function pintarResultadosEquipo(resultados){
  const cont=$('resultadosEquipo');
  if(!Array.isArray(resultados)){cont.textContent='Confirmación del salón todavía no disponible.';return;}
  cont.innerHTML=resultados.length?resultados.map(r=>{
- const estado=!r.aplicado?'Pendiente de sincronización':r.rechazado?'Cambio rechazado: revisa la agenda y contacta con el salón':'Sincronizada';
+ const clave=estadoResultado(r);
  const tipo={crear:'Nueva cita',mover:'Cambio de cita',cancelar:'Cancelación'}[r.tipo]||'Operación';
- return '<p>'+esc(tipo)+' · '+esc(r.fecha||'')+' · '+esc(estado)+'</p>';
+ const detalle=(clave==='rechazada'||clave==='conservada_conflicto')&&r.mensaje?' · '+esc(r.mensaje):'';
+ return '<p data-estado="'+clave+'">'+esc(tipo)+' · '+esc(r.fecha||'')+' · '+esc(ESTADOS_EQUIPO[clave])+detalle+'</p>';
  }).join(''):'No hay operaciones recientes.';
+}
+// Estado estable que envía Supabase (cambios.estado, supabase/estados-equipo.sql de la app del salón).
+// Sin él (servidor anterior) se deduce de aplicado/rechazado/conservada, como hasta ahora.
+const ESTADOS_EQUIPO={pendiente:'Pendiente de sincronización',sincronizada:'Sincronizada',
+ conservada_conflicto:'Guardada en el salón con un conflicto: el salón la revisará y no se ha perdido',
+ rechazada:'Cambio rechazado: revisa la agenda y contacta con el salón'};
+function estadoResultado(r){
+ if(r&&typeof r.estado==='string'&&Object.prototype.hasOwnProperty.call(ESTADOS_EQUIPO,r.estado))return r.aplicado===false?'pendiente':r.estado;
+ if(!r||!r.aplicado)return 'pendiente';
+ if(r.conservada)return 'conservada_conflicto';
+ return r.rechazado?'rechazada':'sincronizada';
 }
 function detectarCambiosAgenda(d,lunes){
  if(!yo||!sesion||!Array.isArray(d?.citas))return;
