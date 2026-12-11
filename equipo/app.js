@@ -586,6 +586,13 @@ function nuevaSolicitud() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 const contratoServidor = () => Number(datos?.contrato) || 1;
+// Identidad de la cita que se ve en pantalla (agenda_equipo.cita_uid). Si el servidor la admite (protege_cita), mover y
+// cancelar la envían: tras una restauración que renumere citas, el número viejo nunca toca otra cita.
+// W4: el número de la trabajadora (yo.trabajadora_id) solo sirve para pintar; no se guarda como identidad.
+function conIdentidadCita(args, c) {
+  if (contratoServidor() >= 2 && datos?.protege_cita === true) args.p_cita_uid = c?.cita_uid ?? null;
+  return args;
+}
 let operacionIncierta = null;   // { solicitud } de la última operación que se quedó sin respuesta
 
 function bloquearFormulario(boton, bloquear) {
@@ -618,6 +625,12 @@ async function enviarOperacion(envio, construir, { boton, error, textoBoton, alE
     if (generacion !== generacionSesion || !boton.isConnected) return;
     envio.pendiente = null; bloquearFormulario(boton, false);
     if (solicitud && operacionIncierta?.solicitud === solicitud) operacionIncierta = null;
+    if (r?.codigo === 'cita_cambiada') {
+      // La agenda del salón ha cambiado (copia restaurada, citas renumeradas): nada se ha tocado. No se reintenta con
+      // datos viejos: se bloquea el formulario y se recarga la agenda.
+      error(r.error || 'La agenda del salón ha cambiado. Cierra esta ventana y vuelve a intentarlo con la agenda actualizada.');
+      final = 'bloqueado'; await cargar(true); return;
+    }
     if (!r?.ok) { error(r?.error || 'No se ha podido completar.'); alRechazo(); return; }
     await alExito(r, peticion.args);
   } catch (err) {
@@ -819,7 +832,7 @@ function abrirMover(c) {
   const envio = { funcion: 'equipo_mover', pendiente: null }, error = mostrarErrorEn('mError');
   $('mGuardar').addEventListener('click', () => enviarOperacion(envio, () => {
     if (!hora) return error('Elige la nueva hora.'), null;
-    return { p_cita_id: c.cita_id, p_trabajadora_id: Number($('mTrab').value), p_fecha: $('mFecha').value, p_hora: hora };
+    return conIdentidadCita({ p_cita_id: c.cita_id, p_trabajadora_id: Number($('mTrab').value), p_fecha: $('mFecha').value, p_hora: hora }, c);
   }, {
     boton: $('mGuardar'), textoBoton: 'Mover la cita', error, alRechazo: refrescar,
     alExito: async (r, args) => {
@@ -846,7 +859,7 @@ function abrirCancelar(c) {
 
   const envio = { funcion: 'equipo_cancelar', pendiente: null };
   $('cSi').addEventListener('click', () => enviarOperacion(envio,
-    () => ({ p_cita_id: c.cita_id, p_motivo: $('cMotivo').value.trim() }), {
+    () => conIdentidadCita({ p_cita_id: c.cita_id, p_motivo: $('cMotivo').value.trim() }, c), {
     boton: $('cSi'), textoBoton: 'Sí, cancelar la cita', error: mostrarErrorEn('cError'),
     alExito: async r => {
       cerrarHoja();
@@ -1102,9 +1115,17 @@ function recibirResultados(resultados) {
 
 // Un aviso por operación y estado, también entre sesiones (solo se guardan identificadores, por usuario)
 const LS_AVISOS_SYNC = 'equipo_avisos_sync';
+// W4: la identidad entre sesiones es la cuenta de Auth (sub del token), nunca el número de la ficha, que puede cambiar
+function cuentaActual() {
+  try {
+    const p = String(sesion?.access_token || '').split('.')[1];
+    const j = p ? JSON.parse(atob(p.replace(/-/g, '+').replace(/_/g, '/'))) : null;
+    return typeof j?.sub === 'string' ? j.sub : '';
+  } catch { return ''; }
+}
 function avisarResultados(resultados) {
   if (!yo || !Array.isArray(resultados)) return '';
-  const usuario = String(yo.trabajadora_id ?? 'salon');
+  const usuario = cuentaActual() || 'sin-cuenta';
   const guardado = leer(LS_AVISOS_SYNC);
   const porUsuario = guardado && typeof guardado.porUsuario === 'object' && guardado.porUsuario ? guardado.porUsuario : {};
   const vistos = new Set(Array.isArray(porUsuario[usuario]) ? porUsuario[usuario] : []);

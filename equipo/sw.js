@@ -1,8 +1,8 @@
 // Cache exclusivamente de recursos públicos de Equipo. Nunca respuestas de Supabase.
 // El script de la página está en app.js (sin scripts en línea: la CSP no permite 'unsafe-inline').
 // Al cambiar app.js, sube su ?v= en index.html y aquí (lo comprueba equipo/tests/check.cjs).
-const CACHE='equipo-v9';
-const PAGINA=['./','./index.html','./app.js?v=9','./manifest.webmanifest','./icono-180.png','./icono-192.png','./icono-512.png'];
+const CACHE='equipo-v10';
+const PAGINA=['./','./index.html','./app.js?v=10','./manifest.webmanifest','./icono-180.png','./icono-192.png','./icono-512.png'];
 const permitidas=new Set(PAGINA.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(PAGINA)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('equipo-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

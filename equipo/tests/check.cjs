@@ -170,9 +170,11 @@ test('Error 4xx y sesión caducada: no ejecutadas, sin comprobación ni bloqueo'
 });
 
 // ── Estados de sincronización, avisos e historial ──
-function estadosContext({yo={trabajadora_id:1},almacen=memoria(),agendaError=false}={}){
+// Token ficticio (sin firma válida): solo lleva el «sub» de la cuenta, como el de Supabase
+const tokenDe=sub=>'x.'+Buffer.from(JSON.stringify({sub})).toString('base64url')+'.x';
+function estadosContext({yo={trabajadora_id:1},almacen=memoria(),agendaError=false,cuenta='00000000-0000-4000-8000-0000000000a1'}={}){
  const $=elementos(),avisos=[];
- const ctx=vm.createContext({$,yo,agendaError,operacionIncierta:null,leer:almacen.leer,escribir:almacen.escribir,aviso:m=>avisos.push(m),pintarHistorial:()=>{},
+ const ctx=vm.createContext({$,yo,agendaError,operacionIncierta:null,sesion:{access_token:tokenDe(cuenta)},atob,leer:almacen.leer,escribir:almacen.escribir,aviso:m=>avisos.push(m),pintarHistorial:()=>{},
   fmt:(s,o)=>new Date(s+'T12:00:00').toLocaleDateString('es-ES',o),horaDe:d=>d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})});
  vm.runInContext(ESC+';'+bloque('const ESTADOS_SYNC = {','const TITULO_HISTORIAL')+';globalThis.api={estadoOperacion,requiereRevision,recibirResultados,avisarResultados,pintarResultadosEquipo,htmlOperacion,ESTADOS_SYNC,get operaciones(){return operaciones;}};',ctx);
  return {ctx,api:ctx.api,$,avisos,almacen};
@@ -198,8 +200,29 @@ test('Compatibilidad PR #12: conservada_conflicto es conflicto (un solo sistema)
  const h=api.htmlOperacion({tipo:'crear',estado:'conservada_conflicto',aplicado:true});
  assert.match(h,/etq-conflicto/);assert.doesNotMatch(h,/Rechazada/);
 });
+test('W3: «No se ha podido comprobar la cita en el salón…» se muestra como conflicto, nunca sincronizada ni rechazada',()=>{
+ const {api}=estadosContext();
+ const msg='No se ha podido comprobar la cita en el salón: no se ha cambiado nada y el salón lo revisará.';
+ for(const tipo of ['mover','cancelar','confirmar']){
+  const r={tipo,estado:'conflicto',aplicado:true,conservada:true,rechazado:false,mensaje:msg};
+  assert.equal(api.estadoOperacion(r),'conflicto');
+  const h=api.htmlOperacion(r);
+  assert.match(h,/Guardada con conflicto/);assert.match(h,/no se ha cambiado nada/);assert.doesNotMatch(h,/>Rechazada<|>Sincronizada</);
+ }
+});
+test('Identidad de la cita: mover/cancelar envían cita_uid solo si el servidor lo admite; «cita_cambiada» bloquea y recarga',()=>{
+ const A=app.replace(/\r\n/g,'\n'),i=A.indexOf('function conIdentidadCita('),src=A.slice(i,A.indexOf('\n}\n',i)+2);
+ const probar=(datos,c)=>{const ctx=vm.createContext({datos,contratoServidor:()=>Number(datos?.contrato)||1});vm.runInContext(src+';globalThis.f=conIdentidadCita;',ctx);return ctx.f({p_cita_id:500},c);};
+ assert.deepEqual(probar({contrato:2,protege_cita:true},{cita_uid:'u-500'}),{p_cita_id:500,p_cita_uid:'u-500'});
+ assert.deepEqual(probar({contrato:2,protege_cita:true},{}),{p_cita_id:500,p_cita_uid:null},'agenda sin identidad: el servidor decide (no se arriesga)');
+ assert.deepEqual(probar({contrato:2,protege_cita:false},{cita_uid:'u-500'}),{p_cita_id:500},'sin permiso para la firma protegida: firma anterior (D4)');
+ assert.deepEqual(probar({contrato:1},{cita_uid:'u-500'}),{p_cita_id:500});
+ assert.match(app,/conIdentidadCita\(\{ p_cita_id: c\.cita_id, p_trabajadora_id/);assert.match(app,/conIdentidadCita\(\{ p_cita_id: c\.cita_id, p_motivo/);
+ const e=app.slice(app.indexOf('async function enviarOperacion('),app.indexOf('const mostrarErrorEn'));
+ assert.match(e,/r\?\.codigo === 'cita_cambiada'[\s\S]{0,400}final = 'bloqueado'; await cargar\(true\)/);
+});
 test('Cerrar sesión borra los datos de la cuenta anterior (memoria, pantalla y avisos guardados)',()=>{
- const i=app.indexOf('async function salir('),cuerpo=app.slice(i,app.indexOf('\n}\n',i));
+ const A=app.replace(/\r\n/g,'\n'),i=A.indexOf('async function salir('),fin=A.indexOf('\n}\n',i);assert.ok(i>=0&&fin>i,'salir() localizada');const cuerpo=A.slice(i,fin);
  for(const x of ['olvidarSesion()','datos = null','yo = null','operaciones = null','operacionIncierta = null','resumenAvisos = null','fichajes = []',"$('contenido').innerHTML = ''","$('resultadosEquipo').textContent = ''",'escribir(LS_AVISOS_SYNC, null)','escribir(LS_ACTIVIDAD, null)'])
   assert.ok(cuerpo.includes(x),'salir() debe incluir '+x);
 });
@@ -241,7 +264,11 @@ test('Avisos de conflicto: uno por operación, también tras recargar, y separad
  assert.match(primero,/1 operación guardada con conflicto/);assert.match(primero,/1 operación rechazada/);assert.match(primero,/sin confirmar/);
  assert.equal(t.api.avisarResultados(lista),'');
  assert.equal(estadosContext({almacen}).api.avisarResultados(lista),'','tras recargar no se repite');
- assert.match(estadosContext({almacen,yo:{trabajadora_id:2}}).api.avisarResultados(lista),/conflicto/,'otra cuenta recibe sus propios avisos');
+ assert.match(estadosContext({almacen,cuenta:'00000000-0000-4000-8000-0000000000b2'}).api.avisarResultados(lista),/conflicto/,'otra cuenta recibe sus propios avisos');
+ // W4: la clave es la cuenta, no el número de ficha (que puede cambiar o reutilizarse)
+ assert.equal(estadosContext({almacen,yo:{trabajadora_id:7}}).api.avisarResultados(lista),'','misma cuenta con otro número: no se repite');
+ assert.match(estadosContext({almacen,yo:{trabajadora_id:1},cuenta:'00000000-0000-4000-8000-0000000000c3'}).api.avisarResultados(lista),/conflicto/,'otra cuenta con el número reutilizado no hereda lo visto');
+ assert.ok(!/trabajadora_id/.test(app.slice(app.indexOf('function avisarResultados('),app.indexOf('function avisarResultados(')+400)),'avisarResultados no usa el número de la trabajadora');
  assert.match(t.api.avisarResultados([{id:'a',estado:'rechazada'}]),/rechazada/,'un cambio de estado sí avisa');
  assert.ok(!JSON.stringify([...almacen.datos.values()]).match(/Ana|600|cita/i),'solo se guardan identificadores');
 });
