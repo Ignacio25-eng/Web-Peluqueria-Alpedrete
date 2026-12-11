@@ -1061,10 +1061,22 @@ const ESTADOS_SYNC = {
 };
 const TIPOS_OP = { crear: 'Nueva cita', mover: 'Cambio de cita', cancelar: 'Cancelación', confirmar: 'Confirmación de la clienta' };
 // Nunca «rechazada» ni «sincronizada» si el servidor no lo dice expresamente
+// Un único sistema de estados: «conservada_conflicto» (PR #12 / servidor anterior) es el mismo «conflicto».
+// Sin estado oficial, «rechazado» no basta para decir «rechazada» (antes significaba solo «resultado con texto»).
 function estadoOperacion(r) {
   if (!r || typeof r !== 'object') return 'indeterminada';
-  if (Object.hasOwn(ESTADOS_SYNC, r.estado)) return r.estado;
-  return r.aplicado === false ? 'pendiente' : 'indeterminada';
+  const estado = r.estado === 'conservada_conflicto' ? 'conflicto' : r.estado;
+  if (Object.hasOwn(ESTADOS_SYNC, estado)) return r.aplicado === false && estado !== 'pendiente' ? 'pendiente' : estado;
+  if (r.aplicado === false) return 'pendiente';
+  return r.conservada === true ? 'conflicto' : 'indeterminada';
+}
+// Mover o cancelar en conflicto/rechazado: dónde sigue la cita original (la propuesta es fecha/hora)
+function textoCitaActual(r) {
+  const a = r?.cita_actual;
+  if (!a || typeof a !== 'object') return '';
+  if (a.estado === 'cancelada') return 'La cita está cancelada en la agenda del salón.';
+  const donde = [fechaCorta(a.fecha), a.hora ? 'a las ' + a.hora : ''].filter(Boolean).join(' ');
+  return donde ? 'La cita sigue en la agenda del salón: ' + donde + '.' : '';
 }
 const requiereRevision = r => r?.revisar === true || ['conflicto', 'indeterminada'].includes(estadoOperacion(r));
 const fechaCorta = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s ?? '')) ? fmt(s, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
@@ -1133,8 +1145,9 @@ function htmlOperacion(r) {
   return `<div class="operacion">
     <div class="arriba"><strong>${esc(TIPOS_OP[r?.tipo] || 'Operación')}</strong><span class="etiqueta ${est.cls}">${esc(est.texto)}</span></div>
     <p>Enviada: ${esc(cuando)}${r?.autor ? ' · por ' + esc(r.autor) : ''}</p>
-    ${cita ? `<p>Cita: ${esc(cita)}</p>` : ''}
+    ${cita ? `<p>${r?.tipo === 'mover' ? 'Nueva hora propuesta' : 'Cita'}: ${esc(cita)}</p>` : ''}
     <p>${esc(r?.mensaje ? 'Nota del salón: ' + r.mensaje : est.detalle)}</p>
+    ${textoCitaActual(r) ? `<p>${esc(textoCitaActual(r))}</p>` : ''}
     ${requiereRevision(r) ? '<p class="revisar">Necesita revisión del salón.</p>' : ''}
   </div>`;
 }

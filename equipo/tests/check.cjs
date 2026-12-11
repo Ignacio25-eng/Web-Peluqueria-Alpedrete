@@ -189,6 +189,23 @@ test('Estados: los cinco explícitos y nunca «rechazada» sin decirlo el servid
  assert.equal(api.requiereRevision({estado:'rechazada'}),false);assert.equal(api.requiereRevision({estado:'sincronizada'}),false);
  assert.notEqual(api.ESTADOS_SYNC.conflicto.texto,api.ESTADOS_SYNC.rechazada.texto);
 });
+test('Compatibilidad PR #12: conservada_conflicto es conflicto (un solo sistema) y nunca se muestra como rechazada',()=>{
+ const {api}=estadosContext();
+ assert.equal(api.estadoOperacion({estado:'conservada_conflicto',aplicado:true}),'conflicto');
+ assert.equal(api.estadoOperacion({aplicado:true,conservada:true,rechazado:true}),'conflicto');
+ assert.equal(api.estadoOperacion({estado:'sincronizada',aplicado:false}),'pendiente','un error temporal o sin aplicar sigue pendiente');
+ assert.ok(!('conservada_conflicto' in api.ESTADOS_SYNC),'no hay un segundo vocabulario');
+ const h=api.htmlOperacion({tipo:'crear',estado:'conservada_conflicto',aplicado:true});
+ assert.match(h,/etq-conflicto/);assert.doesNotMatch(h,/Rechazada/);
+});
+test('Mover en conflicto o rechazado: muestra la propuesta y dónde sigue la cita original, escapado',()=>{
+ const {api}=estadosContext();
+ const h=api.htmlOperacion({tipo:'mover',estado:'conflicto',aplicado:true,fecha:'2026-12-21',hora:'12:00',cita_actual:{fecha:'2026-12-21',hora:'10:00<b>',estado:'pendiente'}});
+ assert.match(h,/Nueva hora propuesta: .*12:00/);assert.match(h,/sigue en la agenda del salón: .*10:00&lt;b&gt;/);
+ const r=api.htmlOperacion({tipo:'crear',estado:'rechazada',aplicado:true,cita_actual:null});
+ assert.doesNotMatch(r,/sigue en la agenda/);
+ assert.match(api.htmlOperacion({tipo:'cancelar',estado:'rechazada',aplicado:true,cita_actual:{estado:'pendiente',hora:'10:00'}}),/sigue en la agenda/);
+});
 test('Estados del cliente coinciden con los del servidor',()=>{
  const {api}=estadosContext();
  for(const e of ['sincronizada','conflicto','rechazada','indeterminada']){assert.ok(migracion.includes(`'${e}'`),e);assert.ok(api.ESTADOS_SYNC[e],e);}
