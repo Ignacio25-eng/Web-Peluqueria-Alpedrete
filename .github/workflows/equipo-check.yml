@@ -1,0 +1,15 @@
+name: Equipo checks
+on:
+  pull_request:
+    paths:
+      - 'equipo/**'
+      - '.github/workflows/equipo-check.yml'
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test equipo/tests/check.cjs
