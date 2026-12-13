@@ -379,7 +379,7 @@ test('Teléfono enmascarado por el servidor se muestra sin enlace para llamar',(
  assert.match(bloque('function tarjetaCita(','function pintarSemana'),/telefonoLlamable\(tel\) \? `<a class="tel" href="tel:/);
 });
 test('Horas del servidor no pueden inyectar HTML',()=>{
- const ctx=vm.createContext({});vm.runInContext(bloque('const hm =','\n')+';globalThis.hm=hm;',ctx);
+ const ctx=vm.createContext({});vm.runInContext(bloque('const hm =','\n')+'\n;globalThis.hm=hm;',ctx);   // salto: la línea acaba en un comentario (con LF no hay \r que lo cierre)
  assert.equal(ctx.hm('10:30:00'),'10:30');assert.equal(ctx.hm('<img '),'');assert.equal(ctx.hm(null),'');
 });
 test('Datos del servidor siempre escapados en las plantillas nuevas',()=>{
