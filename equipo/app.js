@@ -562,11 +562,14 @@ async function pintarHoras(cont, { trabajadora, fecha, duracion: min, ignorar = 
   }
 }
 
+function esBonoServicio(s) {
+  return /^(bonos?|ciclo)\b/i.test(String(s?.nombre ?? "").trim()) || /^(bonos?)$/i.test(String(s?.seccion ?? "").trim());
+}
 async function cargarServicios() {
   if(servicios)return servicios;
   const gen=generacionSesion, lista=await rpc('equipo_servicios',{},{lectura:true});
   if(gen!==generacionSesion)throw new OperacionObsoleta();
-  servicios=lista;return servicios;
+  servicios=lista.filter(s => !esBonoServicio(s));return servicios;
 }
 
 // ══════════════════════════════════════════════════
@@ -730,7 +733,7 @@ async function abrirNuevaCita() {
 
   function pintarServicios() {
     const p = persona(Number($('nTrab').value));
-    const suyos = (servicios || []).filter(s => !p?.secciones?.length || p.secciones.includes(s.seccion) || elegidos.has(s.id));
+    const suyos = (servicios || []).filter(s => !esBonoServicio(s) && (!p?.secciones?.length || p.secciones.includes(s.seccion) || elegidos.has(s.id)));
     const grupos = [];
     for (const s of suyos) {
       let g = grupos.find(x => x.seccion === s.seccion);
@@ -768,10 +771,11 @@ async function abrirNuevaCita() {
     if (!nombre) return error('Escribe el nombre de la clienta.'), null;
     if (telefono.replace(/\D/g, '').length < 9) return error('Escribe un teléfono válido.'), null;
     if (!elegidos.size) return error('Elige al menos un servicio.'), null;
+    if ([...elegidos].some(id => !(servicios || []).some(s => s.id === id && !esBonoServicio(s)))) return error('Selecciona únicamente servicios de sesión individual.'), null;
     if (!hora) return error('Elige la hora.'), null;
     return {
       p_trabajadora_id: Number($('nTrab').value), p_fecha: $('nFecha').value, p_hora: hora,
-      p_servicio_ids: (servicios || []).filter(s => elegidos.has(s.id)).map(s => s.id),
+      p_servicio_ids: (servicios || []).filter(s => elegidos.has(s.id) && !esBonoServicio(s)).map(s => s.id),
       p_cliente_id: clienteId, p_nombre: nombre, p_apellido: $('nApellido').value.trim(), p_telefono: telefono,
       p_notas: $('nNotas').value.trim(),
     };
