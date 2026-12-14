@@ -235,6 +235,30 @@
 .ajuste-ayuda{font-size:.85rem;line-height:1.45;color:var(--mid);margin:4px 0 12px}
 .resumen-cab{display:flex;align-items:center;justify-content:space-between;gap:12px}.hora-inicio{font-size:1.75rem;color:var(--rose-deep);font-variant-numeric:tabular-nums}.tiempo-inicio{font-weight:700}.resumen-metricas{display:grid;grid-template-columns:1fr 1fr;gap:10px}.resumen-metricas div{background:var(--cream);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:4px}.resumen-metricas strong{font-size:1.8rem;color:var(--charcoal)}.resumen-metricas span{font-size:.85rem;color:var(--mid)}.enlace-inicio{color:var(--rose-deep);font-weight:bold;min-height:44px}.proxima-inicio{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--cream-dark);align-items:flex-start}.proxima-inicio time{font-weight:bold;color:var(--rose-deep);min-width:48px}.proxima-inicio div{min-width:0;overflow-wrap:anywhere}.proxima-inicio small{display:block;color:var(--mid)}.inicio-grid button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--charcoal)}.inicio-grid svg{width:26px;height:26px;fill:none;stroke:var(--rose-deep);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.accesos-titulo{font-size:1.15rem;margin:16px 0 10px}.btn,.btn-sec,.inicio-grid button,.tabs button{transition:background-color .15s,color .15s}@media(prefers-reduced-motion:reduce){.btn,.btn-sec,.inicio-grid button,.tabs button{transition:none}}
 body{font-size:1rem} input,select,textarea{font-size:max(16px,1rem)} .ajuste-fila{flex-wrap:wrap}.ajuste-fila select{max-width:100%;min-width:0}.inicio-grid button,.tabs button{overflow-wrap:anywhere;min-width:0}.temas-grid{padding:0}.tema-tarjeta{min-width:0;overflow-wrap:anywhere}.resumen-cab{flex-wrap:wrap}.instalar-estado{margin:8px 0}.tabs button{line-height:1.15}
+/* Ajustes móviles: aviso dentro de la cabecera, campos sin desbordamientos. */
+  header .pie { margin: 8px 0 0; overflow-wrap: anywhere; }
+  header .pie .aviso { line-height: 1.35; }
+  .buscador-agenda { padding: 14px; min-width: 0; }
+  .buscador-agenda .campo { margin-bottom: 4px; min-width: 0; }
+  .buscador-agenda .ajuste-ayuda { margin: 4px 0; overflow-wrap: anywhere; }
+  input[type="search"] { display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; min-height: 44px; }
+  .dos { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .dos > *, .campo { min-width: 0; }
+  .servicio { min-height: 44px; }
+  .servicio span { min-width: 0; overflow-wrap: anywhere; }
+  .servicio small { flex: none; }
+  .vistas button,.hoy,.chip,.horas button { min-height: 44px; }
+  .titulo-fecha { overflow-wrap: anywhere; }
+  @media (max-width: 360px) {
+    header { padding-left: 12px; padding-right: 12px; }
+    main,.hoja-cuerpo { padding-left: 12px; padding-right: 12px; }
+    .fechas { gap: 4px; }
+    .chips { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
+    .horas { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .inicio-card { padding: 14px; }
+    .dos { grid-template-columns: 1fr; }
+  }
+  @media (max-height: 500px) { header { position: relative; } }
 </style>
 </head>
 <body>
@@ -279,6 +303,7 @@ body{font-size:1rem} input,select,textarea{font-size:max(16px,1rem)} .ajuste-fil
       </div>
       <div class="chips" id="chips" role="group" aria-label="Trabajadora"></div>
     </div>
+    <div class="pie" id="pie" role="status" hidden></div>
   </header>
 
   <main id="vistaInicio" hidden>
@@ -303,7 +328,7 @@ body{font-size:1rem} input,select,textarea{font-size:max(16px,1rem)} .ajuste-fil
 <section class="inicio-card"><details><summary>Instalar aplicación</summary><p class="ajuste-ayuda">Añade Equipo a la pantalla de inicio para acceder como a una app.</p><p id="instalarEstado" class="instalar-estado" role="status">Consulta las opciones de instalación de tu navegador.</p><button id="instalarEquipo" class="btn" type="button" hidden>Instalar aplicación</button></details><details><summary>Ayuda y soporte</summary><p class="ajuste-ayuda">Qué hacer si tienes problemas con la aplicación.</p><p>Contacta con Begoña si tienes problemas de acceso, agenda o fichajes.</p></details><details><summary>Información de la aplicación</summary><p class="ajuste-ayuda">Consulta la versión y los requisitos de conexión.</p><p>Equipo · v1.2 (sincronización con estados). Necesita Internet para consultar y modificar citas y fichajes.</p></details></section>
 </main>
   <main id="vistaAgenda">
-    <div class="pie" id="pie"></div><section class="inicio-card"><label for="buscarCita">Buscar en la agenda visible</label><input id="buscarCita" type="search" placeholder="Clienta, teléfono o servicio" autocomplete="off"><p id="buscarCitaEstado" class="ajuste-ayuda" role="status"></p></section>
+    <section class="inicio-card buscador-agenda"><div class="campo"><label for="buscarCita">Buscar en la agenda visible</label><input id="buscarCita" type="search" placeholder="Clienta o servicio" autocomplete="off" aria-describedby="buscarCitaAyuda"></div><p id="buscarCitaAyuda" class="ajuste-ayuda">Nombre, teléfono o servicio.</p><p id="buscarCitaEstado" class="ajuste-ayuda" role="status"></p></section>
     <div id="contenido" aria-live="polite"></div>
   </main>
   <button class="fab" id="btnNueva" type="button">+ Nueva cita</button>
@@ -327,6 +352,6 @@ body{font-size:1rem} input,select,textarea{font-size:max(16px,1rem)} .ajuste-fil
 
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
