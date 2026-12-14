@@ -231,6 +231,7 @@ function cambiarTab(tab) {
   vista.tab = tab;
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
   $('controlesAgenda').hidden = tab !== 'agenda';
+  $('pie').hidden = tab !== 'agenda';
   $('vistaAgenda').hidden = tab !== 'agenda';
   $('btnNueva').hidden = tab !== 'agenda';
   $('vistaFichar').hidden = tab !== 'fichar';
