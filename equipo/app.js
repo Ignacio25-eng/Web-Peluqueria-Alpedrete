@@ -262,7 +262,7 @@ async function cargar(forzar = false) {
     detectarCambiosAgenda(d,lunes);
     datos = d; semanaCargada = lunes; agendaError=false; agendaErrorTexto=''; datosDescargados=Date.now();
     recibirResultados(d.resultados);
-    $('estadoSync').textContent = 'Agenda actualizada: '+new Date().toLocaleString('es-ES');
+    pintarEstadoSync();
     pintar();
   } catch (err) {
     if(version!==versionCargaAgenda||yo!==usuario)return;
@@ -270,7 +270,7 @@ async function cargar(forzar = false) {
     if (err instanceof SinSesion) { mostrarLogin(textoError(err)); return; }
     if (!datos || semanaCargada !== lunes) { datos = null; }
     agendaError=true; agendaErrorTexto=textoError(err);
-    $('estadoSync').textContent = 'No se pudo actualizar la agenda.' + (datosDescargados ? ' Última descarga: ' + new Date(datosDescargados).toLocaleString('es-ES') + '.' : '');
+    pintarEstadoSync();
     pintarResultadosEquipo(operaciones);
     pintar();
   } finally {
@@ -492,8 +492,28 @@ function pintarSemana() {
   return html;
 }
 
+// Perfil › Sincronización: tres datos distintos que no deben confundirse. La descarga es cuándo este móvil pidió la
+// agenda; la publicación, cuándo la envió el ordenador del salón; el estado dice si se puede considerar al día.
+function lineasEstadoSync({ descargada, publicada, error, enLinea, ahora = Date.now() }) {
+  const fecha = v => new Date(v).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const pub = publicada ? new Date(publicada) : null, pubValida = pub && Number.isFinite(pub.getTime());
+  const estado = !enLinea ? 'Sin conexión: se muestra la última agenda descargada.'
+    : error ? 'No se pudo actualizar: la agenda puede no estar al día.'
+    : !descargada ? 'Sin descargar en esta sesión.'
+    : !pubValida ? 'El ordenador del salón todavía no ha enviado la agenda.'
+    : ahora - pub.getTime() > 15 * 60000 ? 'Posiblemente desactualizada: el ordenador del salón lleva más de 15 minutos sin publicar.'
+    : 'Al día.';
+  return ['Última descarga en este móvil: ' + (descargada ? fecha(descargada) : 'ninguna en esta sesión') + '.',
+          'Última publicación del ordenador del salón: ' + (pubValida ? fecha(pub) : 'sin datos') + '.',
+          'Estado de la agenda: ' + estado];
+}
+function pintarEstadoSync() {
+  $('estadoSync').innerHTML = lineasEstadoSync({ descargada: datosDescargados, publicada: datos?.publicada, error: agendaError, enLinea: navigator.onLine }).map(esc).join('<br>');
+}
+
 // Cuándo envió datos el ordenador del salón por última vez (lo hace cada minuto si está encendido)
 function pintarPie() {
+  pintarEstadoSync();
   // Sin conexión o tras un fallo: nunca se presenta como «al día» la agenda descargada antes
   if (agendaError || !navigator.onLine) {
     const motivo = !navigator.onLine ? 'Sin conexión a Internet.' : (agendaErrorTexto || 'No se ha podido actualizar la agenda.');

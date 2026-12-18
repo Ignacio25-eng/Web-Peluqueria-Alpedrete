@@ -9,6 +9,8 @@ const scripts=[app,...[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)
 const principal=app;
 function bloque(desde,hasta){const a=principal.indexOf(desde),b=principal.indexOf(hasta,a+desde.length);assert.ok(a>=0&&b>a,'No se encuentra el bloque '+desde);return principal.slice(a,b);}
 const ESC=bloque('const esc =','\n');
+// Perezoso: los contextos solo lo necesitan si app.js lo usa; la prueba de Perfil lo exige explícitamente
+const estadoSync=()=>principal.includes('function lineasEstadoSync(')?bloque('function lineasEstadoSync(','// Cuándo envió datos'):'';
 const CLASES='class SinSesion extends Error {} class OperacionObsoleta extends Error {}';
 function memoria(){const datos=new Map();return{datos,leer:k=>datos.has(k)?JSON.parse(datos.get(k)):null,escribir:(k,v)=>v==null?datos.delete(k):datos.set(k,JSON.stringify(v))};}
 function elementos(){const m=new Map();return id=>{if(!m.has(id))m.set(id,{id,textContent:'',innerHTML:'',hidden:false,value:'',disabled:false,classList:{add(){},remove(){}}});return m.get(id);};}
@@ -290,8 +292,8 @@ test('Resultados resuelven una operación sin confirmar',()=>{
 function agendaContext(rpc){
  const $=elementos();
  const ctx=vm.createContext({vista:{fecha:'2026-12-07'},lunesDe:x=>x,masDias:x=>x,versionCargaAgenda:0,yo:{},sesion:{},semanaCargada:'',datos:null,agendaError:false,agendaErrorTexto:'',datosDescargados:0,operaciones:null,
-  $,rpc,detectarCambiosAgenda:()=>{},recibirResultados:()=>{},pintarResultadosEquipo:()=>{},pintar:()=>{},mostrarLogin:()=>{},textoError:()=>'Sin conexión',Date});
- vm.runInContext(CLASES+';'+bloque('async function cargar(forzar','// ═'),ctx);return ctx;
+  $,rpc,detectarCambiosAgenda:()=>{},recibirResultados:()=>{},pintarResultadosEquipo:()=>{},pintar:()=>{},mostrarLogin:()=>{},textoError:()=>'Sin conexión',navigator:{onLine:true},Date});
+ vm.runInContext(CLASES+';'+ESC+';'+estadoSync()+';'+bloque('async function cargar(forzar','// ═'),ctx);return ctx;
 }
 test('Agenda descarta respuesta de semana anterior',async()=>{
  const pending=[];const ctx=agendaContext(()=>new Promise(r=>pending.push(r)));
@@ -303,10 +305,10 @@ test('Fallo de red conserva la agenda pero la marca como no actualizada',async()
  let fallar=false;const ctx=agendaContext(async()=>{if(fallar)throw new TypeError('offline');return {citas:[1]};});
  await ctx.cargar(true);const descarga=ctx.datosDescargados;assert.ok(descarga>0);assert.equal(ctx.agendaError,false);
  fallar=true;await ctx.cargar(true);
- assert.equal(ctx.agendaError,true);assert.deepEqual(ctx.datos.citas,[1]);assert.equal(ctx.datosDescargados,descarga);assert.match(ctx.$('estadoSync').textContent,/No se pudo actualizar/);
+ assert.equal(ctx.agendaError,true);assert.deepEqual(ctx.datos.citas,[1]);assert.equal(ctx.datosDescargados,descarga);assert.match(ctx.$('estadoSync').innerHTML,/No se pudo actualizar/);
  fallar=false;await ctx.cargar(true);assert.equal(ctx.agendaError,false);
 });
-function pieContext(extra){const $=elementos();const ctx=vm.createContext({$,navigator:{onLine:true},agendaError:false,agendaErrorTexto:'',datos:{publicada:new Date().toISOString()},datosDescargados:Date.now(),horaDe:d=>d.toTimeString().slice(0,5),agendaDesactualizada:()=>false,Date,...extra});vm.runInContext(ESC+';'+bloque('function pintarPie()','// ═'),ctx);return ctx;}
+function pieContext(extra){const $=elementos();const ctx=vm.createContext({$,navigator:{onLine:true},agendaError:false,agendaErrorTexto:'',datos:{publicada:new Date().toISOString()},datosDescargados:Date.now(),horaDe:d=>d.toTimeString().slice(0,5),agendaDesactualizada:()=>false,Date,...extra});vm.runInContext(ESC+';'+estadoSync()+';'+bloque('function pintarPie()','// ═'),ctx);return ctx;}
 test('Pie nunca dice «al día» con error o sin conexión',()=>{
  const ok=pieContext({});ok.pintarPie();assert.match(ok.$('pie').innerHTML,/Agenda al día/);
  for(const extra of [{agendaError:true,agendaErrorTexto:'No se pudo conectar'},{navigator:{onLine:false}}]){
@@ -394,4 +396,22 @@ test('Bonos y ciclos de varias sesiones excluidos como en el escritorio (EsBono)
  assert.equal(ctx.b({nombre:'Corte',seccion:'Bonos'}),true,'sección Bonos');
  for(const n of ['Axilas','Ciclón de color','Bonobo','1 sesión de prueba','Sesiones de fotos','Diseño cejas henna'])
   assert.equal(ctx.b({nombre:n,seccion:'Depilación'}),false,n);
+});
+test('Perfil distingue descarga, publicación del salón y estado de la agenda',()=>{
+ const ctx=vm.createContext({Date});vm.runInContext(bloque('function lineasEstadoSync(','// Cuándo envió datos')+';globalThis.L=lineasEstadoSync;',ctx);
+ const ahora=Date.parse('2026-12-18T10:00:00Z'),min=m=>ahora-m*60000;
+ const al=ctx.L({descargada:min(1),publicada:new Date(min(2)).toISOString(),error:false,enLinea:true,ahora});
+ assert.equal(al.length,3);assert.match(al[0],/^Última descarga en este móvil: /);assert.match(al[1],/^Última publicación del ordenador del salón: /);assert.equal(al[2],'Estado de la agenda: Al día.');
+ assert.notEqual(al[0].split(': ')[1],al[1].split(': ')[1],'descarga y publicación son datos distintos');
+ const vieja=ctx.L({descargada:min(1),publicada:new Date(min(20)).toISOString(),error:false,enLinea:true,ahora});
+ assert.match(vieja[2],/Posiblemente desactualizada/);assert.match(vieja[0],/descarga/);
+ assert.match(ctx.L({descargada:min(1),publicada:new Date(min(2)).toISOString(),error:true,enLinea:true,ahora})[2],/No se pudo actualizar/);
+ assert.match(ctx.L({descargada:min(1),publicada:new Date(min(2)).toISOString(),error:false,enLinea:false,ahora})[2],/Sin conexión/);
+ const sin=ctx.L({descargada:0,publicada:null,error:false,enLinea:true,ahora});assert.match(sin[0],/ninguna en esta sesión/);assert.match(sin[1],/sin datos/);
+ assert.match(ctx.L({descargada:min(1),publicada:null,error:false,enLinea:true,ahora})[2],/todavía no ha enviado/);
+ assert.ok(!/Agenda actualizada:/.test(app),'ya no se usa el texto ambiguo «Agenda actualizada»');
+});
+test('Controles de Perfil con objetivo táctil mínimo de 44 px',()=>{
+ assert.match(html,/\.ajuste-fila select\s*\{\s*min-height:\s*44px;?\s*\}/);
+ assert.match(html,/#vistaPerfil details > summary\s*\{[^}]*min-height:\s*44px/);
 });

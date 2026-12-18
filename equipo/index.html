@@ -259,6 +259,9 @@ body{font-size:1rem} input,select,textarea{font-size:max(16px,1rem)} .ajuste-fil
     .dos { grid-template-columns: 1fr; }
   }
   @media (max-height: 500px) { header { position: relative; } }
+  /* Perfil: controles táctiles de 44 px como mínimo (selects y desplegables), sin cambiar el diseño ni los temas. */
+  .ajuste-fila select { min-height: 44px; }
+  #vistaPerfil details > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -352,6 +355,6 @@ body{font-size:1rem} input,select,textarea{font-size:max(16px,1rem)} .ajuste-fil
 
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
