@@ -386,3 +386,12 @@ test('Datos del servidor siempre escapados en las plantillas nuevas',()=>{
  const codigo=bloque('function pintarResultadosEquipo(','const TITULO_HISTORIAL');
  for(const campo of ['r.mensaje','r.autor','r.clienta','r.hora'])for(const m of codigo.matchAll(new RegExp('\\$\\{[^}]*'+campo.replace('.','\\??\\.')+'[^}]*\\}','g')))assert.match(m[0],/esc\(/,m[0]);
 });
+
+test('Bonos y ciclos de varias sesiones excluidos como en el escritorio (EsBono)',()=>{
+ const ctx=vm.createContext({});vm.runInContext(bloque('function esBonoServicio(s)','async function cargarServicios()')+';globalThis.b=esBonoServicio;',ctx);
+ for(const n of ['Bono','Bono 5 sesiones axilas','Bonos regalo','Ciclo láser axilas','Ciclos láser piernas','Láser axilas 6 sesiones','Pack 3 sesiones cejas','Tratamiento 10 sesiones'])
+  assert.equal(ctx.b({nombre:n,seccion:'Depilación'}),true,n);
+ assert.equal(ctx.b({nombre:'Corte',seccion:'Bonos'}),true,'sección Bonos');
+ for(const n of ['Axilas','Ciclón de color','Bonobo','1 sesión de prueba','Sesiones de fotos','Diseño cejas henna'])
+  assert.equal(ctx.b({nombre:n,seccion:'Depilación'}),false,n);
+});

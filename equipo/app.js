@@ -563,8 +563,11 @@ async function pintarHoras(cont, { trabajadora, fecha, duracion: min, ignorar = 
   }
 }
 
+// Misma regla que el escritorio (ServiciosPredeterminados.EsBono): sección «Bono(s)», nombre que empieza por
+// Bono(s)/Ciclo(s) o que indica varias sesiones («6 sesiones»). Se venden y canjean en el salón, no se reservan aquí.
 function esBonoServicio(s) {
-  return /^(bonos?|ciclo)\b/i.test(String(s?.nombre ?? "").trim()) || /^(bonos?)$/i.test(String(s?.seccion ?? "").trim());
+  const nombre = String(s?.nombre ?? "").trim(), seccion = String(s?.seccion ?? "").trim();
+  return /^bonos?$/i.test(seccion) || /^(?:bonos?|ciclos?)(?![a-z0-9áéíóúüñ])/i.test(nombre) || /(?<![a-z0-9áéíóúüñ])(?:[2-9]|[1-9]\d+)\s*sesiones(?![a-z0-9áéíóúüñ])/i.test(nombre);
 }
 async function cargarServicios() {
   if(servicios)return servicios;
